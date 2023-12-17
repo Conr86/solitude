@@ -1,25 +1,25 @@
 import type { Page } from "@prisma/client";
 import { Prisma, PrismaClient } from "@prisma/client";
-import { NodeHtmlMarkdown, TranslatorConfigObject } from "node-html-markdown";
+// import { NodeHtmlMarkdown, TranslatorConfigObject } from "node-html-markdown";
 import fastify from "fastify";
 import cors from "@fastify/cors";
 
 const prisma = new PrismaClient();
-const envToLogger = {
-  development: {
-    transport: {
-      target: "pino-pretty",
-      options: {
-        translateTime: "HH:MM:ss Z",
-        ignore: "pid,hostname",
-      },
-    },
-  },
-  production: true,
-  test: false,
-};
-const app = fastify({ logger: envToLogger.development ?? true });
-app.register(cors);
+// const envToLogger = {
+//   development: {
+//     transport: {
+//       target: "pino-pretty",
+//       options: {
+//         translateTime: "HH:MM:ss Z",
+//         ignore: "pid,hostname",
+//       },
+//     },
+//   },
+//   production: true,
+//   test: false,
+// };
+const app = fastify({ logger: false });
+app.register(cors, { origin: "http://localhost:5173" });
 
 // GET /api/page (list many)
 app.get("/page", async () => {
@@ -54,44 +54,44 @@ app.get<{ Params: Prisma.PageSelect }>("/page/:id", async (req, res) => {
 });
 
 // GET /api/page/:id/export to markdown
-app.get<{ Params: Prisma.PageSelect }>("/page/:id/export", async (req, res) => {
-  const { id } = req.params;
-  const page = await prisma.page.findUnique({
-    where: { id: Number(id) },
-  });
-  if (page == null) res.code(404).send({ message: "Page not found" });
-  const header =
-    `---\n` +
-    `id: ${page?.id}\n` +
-    `title: ${page?.title}\n` +
-    `created: ${page?.createdAt.toISOString()}\n` +
-    `updated: ${page?.updatedAt.toISOString()}\n` +
-    `---\n\n`;
-  const customTranslator: TranslatorConfigObject = {
-    mention: ({ node }) => {
-      const name = node.getAttribute("data-name");
-      const url = node.getAttribute("data-url");
-      if (!name || !url) return {};
-
-      return {
-        content: name,
-        prefix: "[",
-        postfix: "]" + `(/${url})`,
-        recurse: false,
-        preserveIfEmpty: true,
-      };
-    },
-  };
-  res.type("text/markdown");
-  res.header(
-    `Content-Disposition`,
-    `attachment; filename=${page?.title + ".md" ?? "Export.md"}`,
-  );
-  res.send(
-    header +
-      NodeHtmlMarkdown.translate(page?.content ?? "", {}, customTranslator),
-  );
-});
+// app.get<{ Params: Prisma.PageSelect }>("/page/:id/export", async (req, res) => {
+//   const { id } = req.params;
+//   const page = await prisma.page.findUnique({
+//     where: { id: Number(id) },
+//   });
+//   if (page == null) res.code(404).send({ message: "Page not found" });
+//   const header =
+//     `---\n` +
+//     `id: ${page?.id}\n` +
+//     `title: ${page?.title}\n` +
+//     `created: ${page?.createdAt.toISOString()}\n` +
+//     `updated: ${page?.updatedAt.toISOString()}\n` +
+//     `---\n\n`;
+//   const customTranslator: TranslatorConfigObject = {
+//     mention: ({ node }) => {
+//       const name = node.getAttribute("data-name");
+//       const url = node.getAttribute("data-url");
+//       if (!name || !url) return {};
+//
+//       return {
+//         content: name,
+//         prefix: "[",
+//         postfix: "]" + `(/${url})`,
+//         recurse: false,
+//         preserveIfEmpty: true,
+//       };
+//     },
+//   };
+//   res.type("text/markdown");
+//   res.header(
+//     `Content-Disposition`,
+//     `attachment; filename=${page?.title + ".md" ?? "Export.md"}`,
+//   );
+//   res.send(
+//     header +
+//       NodeHtmlMarkdown.translate(page?.content ?? "", {}, customTranslator),
+//   );
+// });
 
 // PUT /api/page/reorder (reorder a list of pages orders)
 app.put<{ Body: Page[] }>(`/page/reorder`, async (req) => {
@@ -152,7 +152,6 @@ app.delete<{ Params: Prisma.PageSelect }>(`/page/:id`, async (req) => {
     },
   });
 });
-
 
 app.listen({ port: 3001 }, (err) => {
   if (err) {

@@ -29,6 +29,7 @@ dist-ssr
 
 # cargo
 /target/
+*/binaries/
 
 # local env files
 .env*.local

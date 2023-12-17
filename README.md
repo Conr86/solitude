@@ -40,21 +40,21 @@ Currently, uses a SQLite database via Prisma, but this can be swapped out for an
 Install dependencies:
 
 ```bash
-npm install
+bun install
 ```
 
 Set up the database:
 
 ```bash
-npx prisma generate
-npx prisma db push
+bunx prisma generate
+bunx prisma db push
 ```
 
 Then, run the API server and frontend:
 
 ```bash
-npm run server
-npm run dev
+bun run server
+bun run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173) with your browser to see the app.

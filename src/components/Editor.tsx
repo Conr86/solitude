@@ -137,7 +137,7 @@ export default function EditorComponent({
             // Redirect to the new page
             await navigate({
                 to: "/page/$pageId",
-                params: { pageId: (await data.json()).id },
+                params: { pageId: (await data.json()).id.toString() },
             });
         },
     });

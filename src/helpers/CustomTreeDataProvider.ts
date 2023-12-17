@@ -92,7 +92,7 @@ export class CustomTreeDataProvider implements TreeDataProvider {
             `Item ${itemId} children changed, with new children: ` +
                 newChildren.toString(),
         );
-        await fetch(`${apiBaseUrl}/page/reorder`, {
+        await fetch(`${apiBaseUrl}/page`, {
             method: "PUT",
             headers: {
                 "Content-Type": "application/json",
