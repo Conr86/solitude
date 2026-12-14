@@ -92,6 +92,21 @@ impl Drop for PersistedDoc {
     }
 }
 
+/// A new content doc holding `text`, exported as a snapshot to store.
+pub fn content_snapshot(id: &str, text: &str) -> Result<Vec<u8>> {
+    let corrupt = |message: String| CoreError::Corrupt {
+        id: id.to_owned(),
+        message,
+    };
+    let doc = PersistedDoc::new_loro();
+    doc.get_text(CONTENT)
+        .insert(0, text)
+        .map_err(|e| corrupt(e.to_string()))?;
+    doc.commit();
+    doc.export(loro::ExportMode::Snapshot)
+        .map_err(|e| corrupt(e.to_string()))
+}
+
 /// One change to a text, in UTF-16 code units: replace `delete_len` units at
 /// `start` with `insert`. A list of edits applies in order, each to the text
 /// the previous one left.

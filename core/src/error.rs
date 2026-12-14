@@ -27,6 +27,10 @@ pub enum CoreError {
     #[error("not allowed: {reason}")]
     NotAllowed { reason: String },
 
+    /// A file or folder outside the store couldn't be read, such as a vault to import.
+    #[error("couldn't read {path}: {message}")]
+    Io { path: String, message: String },
+
     /// The store's background thread has stopped, so nothing can be saved.
     #[error("the store is closed")]
     Closed,

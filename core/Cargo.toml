@@ -15,6 +15,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 thiserror = "2"
 uniffi.workspace = true
 uuid = { version = "1.29", features = ["v7"] }
+yaml-rust2 = { version = "0.13.2", default-features = false }
 
 [dev-dependencies]
 pollster = "1.0.3"

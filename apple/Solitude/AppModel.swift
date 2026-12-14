@@ -26,6 +26,12 @@ final class AppModel {
     var renaming: String?
     /// The last thing that went wrong, for an alert.
     var errorMessage: String?
+    /// A vault the user is choosing how to import.
+    var vaultImport: VaultImport?
+    /// Set while a vault is being imported.
+    private(set) var importing = false
+    /// What the last import made, for an alert.
+    var importMessage: String?
 
     private static let selectionKey = "selectedNode"
 
@@ -139,6 +145,41 @@ final class AppModel {
 
     func delete(_ id: String) {
         perform { try $0.delete(id: id) }
+    }
+
+    // MARK: Import
+
+    /// Asks for an Obsidian vault, then for how to import it.
+    func chooseVault() {
+        guard tree != nil, !importing else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.message = "Choose an Obsidian vault to import."
+        panel.prompt = "Choose Vault"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do {
+                let scan = try await scanVault(path: url.path)
+                vaultImport = VaultImport(path: url.path, scan: scan)
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    func importVault(_ plan: ImportPlan) async {
+        guard let tree, !importing else { return }
+        vaultImport = nil
+        importing = true
+        defer { importing = false }
+        do {
+            let summary = try await tree.importVault(plan: plan)
+            refresh()
+            importMessage = summary.message
+        } catch {
+            fail(error)
+        }
     }
 
     /// Writes every unsaved edit. Called before quitting.

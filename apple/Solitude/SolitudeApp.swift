@@ -17,6 +17,10 @@ struct SolitudeApp: App {
             CommandGroup(replacing: .newItem) {
                 NewNodeButtons(model: appDelegate.model)
             }
+            CommandGroup(replacing: .importExport) {
+                Button("Import Obsidian Vault…") { appDelegate.model.chooseVault() }
+                    .disabled(appDelegate.model.tree == nil || appDelegate.model.importing)
+            }
         }
     }
 }
@@ -79,6 +83,28 @@ struct ContentView: View {
             Button("OK") {}
         } message: {
             Text(model.errorMessage ?? "")
+        }
+        .alert("Import finished",
+               isPresented: Binding(get: { model.importMessage != nil },
+                                    set: { if !$0 { model.importMessage = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(model.importMessage ?? "")
+        }
+        .sheet(isPresented: Binding(get: { model.vaultImport != nil },
+                                    set: { if !$0 { model.vaultImport = nil } })) {
+            if let vault = model.vaultImport {
+                ImportView(vault: vault,
+                           cancel: { model.vaultImport = nil },
+                           start: { plan in Task { await model.importVault(plan) } })
+            }
+        }
+        .overlay {
+            if model.importing {
+                ProgressView("Importing…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
         }
     }
 

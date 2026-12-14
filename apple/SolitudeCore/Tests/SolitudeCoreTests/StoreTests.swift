@@ -68,3 +68,32 @@ private func withStorePath(_ body: (String) async throws -> Void) async throws {
         #expect(doc.text() == "The tide came in.")
     }
 }
+
+@Test func aVaultImportsAcrossTheBridge() async throws {
+    try await withStorePath { path in
+        let vault = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("Vault")
+        let files = [
+            "Stories/Tide/Index.md": "---\nlongform:\n  format: scenes\n  title: Tide\n  scenes:\n    - Landfall\n---\n",
+            "Stories/Tide/Landfall.md": "The boat came in.\n\nWe walked up.",
+            "Outlines/Tide.md": "A keeper.",
+        ]
+        for (name, text) in files {
+            let url = vault.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+        let scan = try await scanVault(path: vault.path)
+        #expect(scan.projects.map(\.title) == ["Tide"])
+
+        let store = try await Store.open(path: path)
+        let ws = try await store.createWorkspace(name: "Writing")
+        let tree = try await store.openWorkspace(workspaceId: ws.id)
+        let summary = try await tree.importVault(plan: ImportPlan(
+            path: vault.path, worlds: [], outlines: "Outlines",
+            outlineProjects: [OutlineChoice(outline: "Tide", project: scan.projects[0].path)]))
+        #expect(summary.documents == 2 && summary.warnings.isEmpty)
+        #expect(tree.nodes().map(\.title) == ["Stories", "Tide", "Outline", "Landfall"])
+        let landfall = try #require(tree.nodes().last?.docId)
+        #expect(try await store.openDocument(id: landfall).text() == "The boat came in.\nWe walked up.")
+    }
+}

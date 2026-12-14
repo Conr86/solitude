@@ -127,6 +127,34 @@ pub fn insert_doc(conn: &Connection, id: &str, workspace_id: &str, kind: DocKind
     Ok(())
 }
 
+/// Creates content docs that start from a snapshot, all or none.
+pub fn insert_content_docs(
+    conn: &mut Connection,
+    workspace_id: &str,
+    docs: &[(String, Vec<u8>)],
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    for (id, snapshot) in docs {
+        insert_doc(&tx, id, workspace_id, DocKind::Content)?;
+        tx.execute(
+            "INSERT INTO doc_snapshots (doc_id, blob, created_at) VALUES (?1, ?2, ?3)",
+            params![id, snapshot, now_ms()],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Deletes docs and everything stored for them, all or none.
+pub fn delete_docs(conn: &mut Connection, ids: &[String]) -> Result<()> {
+    let tx = conn.transaction()?;
+    for id in ids {
+        tx.execute("DELETE FROM docs WHERE id = ?1", [id])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// A workspace's content docs, oldest first.
 pub fn content_docs(conn: &Connection, workspace_id: &str) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(

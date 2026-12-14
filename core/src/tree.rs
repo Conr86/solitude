@@ -87,8 +87,8 @@ pub struct Node {
 /// deleted node is treated as unknown.
 #[derive(uniffi::Object)]
 pub struct WorkspaceTree {
-    doc: Arc<PersistedDoc>,
-    tree: LoroTree,
+    pub(crate) doc: Arc<PersistedDoc>,
+    pub(crate) tree: LoroTree,
 }
 
 impl WorkspaceTree {
@@ -248,7 +248,7 @@ impl WorkspaceTree {
 }
 
 impl WorkspaceTree {
-    fn edited(&self) {
+    pub(crate) fn edited(&self) {
         self.doc.loro.commit();
         self.doc.edited();
     }
@@ -297,6 +297,8 @@ impl WorkspaceTree {
         }
     }
 
+    /// Inserts a node and saves. Folders and documents inside a project start
+    /// in its manuscript.
     fn insert(
         &self,
         kind: NodeKind,
@@ -304,6 +306,23 @@ impl WorkspaceTree {
         parent: Option<TreeID>,
         index: u64,
         doc_id: Option<&str>,
+    ) -> Result<TreeID> {
+        let in_project = parent.is_some_and(|p| self.enclosing(p) == Some(NodeKind::Project));
+        let id = self.insert_uncommitted(kind, title, parent, index, doc_id, in_project)?;
+        self.edited();
+        Ok(id)
+    }
+
+    /// Inserts a node without committing, so a batch of them (an import)
+    /// becomes one change.
+    pub(crate) fn insert_uncommitted(
+        &self,
+        kind: NodeKind,
+        title: &str,
+        parent: Option<TreeID>,
+        index: u64,
+        doc_id: Option<&str>,
+        in_manuscript: bool,
     ) -> Result<TreeID> {
         let count = self
             .tree
@@ -314,7 +333,6 @@ impl WorkspaceTree {
             .create_at(parent, (index as usize).min(count))
             .map_err(loro_err)?;
         let meta = self.meta(id)?;
-        let in_project = parent.is_some_and(|p| self.enclosing(p) == Some(NodeKind::Project));
         let set = || -> loro::LoroResult<()> {
             meta.insert(KIND, kind.as_str())?;
             meta.insert(TITLE, title)?;
@@ -323,17 +341,16 @@ impl WorkspaceTree {
                 meta.insert(DOC_ID, doc_id)?;
             }
             if matches!(kind, NodeKind::Folder | NodeKind::Document) {
-                meta.insert(IN_MANUSCRIPT, in_project)?;
+                meta.insert(IN_MANUSCRIPT, in_manuscript)?;
             }
             Ok(())
         };
         set().map_err(loro_err)?;
-        self.edited();
         Ok(id)
     }
 
     /// Parses a tree ID and checks it names a node that isn't deleted.
-    fn live(&self, id: &str) -> Result<TreeID> {
+    pub(crate) fn live(&self, id: &str) -> Result<TreeID> {
         let tree_id = TreeID::try_from(id).map_err(|_| CoreError::InvalidId { id: id.into() })?;
         if self.tree.contains(tree_id) && self.tree.is_node_deleted(&tree_id) == Ok(false) {
             Ok(tree_id)
@@ -348,7 +365,7 @@ impl WorkspaceTree {
 
     /// A node's kind. One with a missing or unknown kind (from a newer
     /// version, say) is shown as a folder, which can hold anything.
-    fn kind(&self, id: TreeID) -> NodeKind {
+    pub(crate) fn kind(&self, id: TreeID) -> NodeKind {
         self.meta(id)
             .ok()
             .and_then(|m| string(&m, KIND))
@@ -384,7 +401,7 @@ impl WorkspaceTree {
 
     /// Checks that a node of `kind` (holding a project or world if
     /// `holds_container`) may live under `parent`.
-    fn check_parent(
+    pub(crate) fn check_parent(
         &self,
         kind: NodeKind,
         holds_container: bool,

@@ -209,7 +209,13 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
   - Outlines are moved into their project, out of the manuscript and first. The import asks which project each outline belongs to (names don't always match), and an outline with no project becomes a project of its own.
   - A worldbuilding folder becomes a world, its subfolders kept as folders.
   - Any other folder is imported as a folder.
-- Needs user-granted folder access (security-scoped bookmarks) if the app is sandboxed.
+- Needs user-granted folder access (security-scoped bookmarks) if the app is sandboxed. It isn't, so this waits until it is.
+- **Built:** File → Import Obsidian Vault…. The core reads the vault (`scan_vault`) and the app asks what each top-level folder is (folder, world or outlines, with guesses: a folder named Outlines holds outlines, and one of subfolders with no stories is a world) and which project each outline goes in (a project with the same name is preselected). `WorkspaceTree.import_vault` then writes every content doc in one SQLite transaction and every node in one tree commit, at the end of the top level; if it fails, nothing is left behind.
+  - Vault folders are kept as folders, in Obsidian's order (folders first, then by name, numbers by value). Hidden files (`.obsidian`, `.git`) are skipped silently; anything else that isn't Markdown is skipped with a warning in the summary.
+  - A Longform project's title comes from its index; the index file itself is only imported if it has text. Indented (nested) scenes are flattened, in order. A listed scene that isn't found is reported. Files in the project folder that aren't scenes are kept, out of the manuscript.
+  - One outline in a project is titled "Outline"; several keep their names. Outlines without a project become projects next to the others (in the folder that holds the most projects).
+  - A Longform project inside a world (or another project) is imported as plain documents, with a warning.
+  - Frontmatter other than Longform's (such as wiki.js `title:` and dates) is dropped, per the import rules.
 - **Done when the real novel lives in Solitude and gets written in daily.**
 
 ### 7. Writing niceties
