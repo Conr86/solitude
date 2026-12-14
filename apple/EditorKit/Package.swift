@@ -10,7 +10,8 @@ let package = Package(
         .library(name: "EditorKit", targets: ["EditorKit"]),
     ],
     targets: [
-        .target(name: "EditorKit"),
+        // Libre Baskerville, under the SIL Open Font License (Fonts/OFL.txt).
+        .target(name: "EditorKit", resources: [.copy("Fonts")]),
         .testTarget(name: "EditorKitTests", dependencies: ["EditorKit"]),
     ]
 )

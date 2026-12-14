@@ -217,6 +217,12 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 - Session and project goals.
 - Focus / typewriter mode.
 - Light/dark themes and typography settings.
+- **Done early:** the legacy app's look. Libre Baskerville (bundled, OFL), muted body text with the paragraph holding the cursor in full strength and a rule in its left margin, tinted dialogue, line height 1.75 and the old heading sizes, and a "Write something…" hint in an empty document. Colours have light and dark values (`EditorColors`).
+
+### 8. Worlds alongside projects
+- Milestone 4 stores a project's world link (right-click a project → World), but nothing shows it yet.
+- Show the linked world's folders and documents with the project in the sidebar, so a story's characters and places are one click away while writing it. Opening one doesn't move it: it still lives in its world.
+- If only some of a world's material matters to a project, a project can pin entries (a list of `doc_id`s) instead of showing everything.
 
 ---
 

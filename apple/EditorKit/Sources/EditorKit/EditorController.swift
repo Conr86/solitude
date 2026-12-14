@@ -57,6 +57,7 @@ public final class EditorController: NSObject {
         layout.delegate = self
         textView.delegate = self
         textView.typingAttributes = styler.baseAttributes
+        textView.placeholderAttributes = styler.placeholderAttributes
 
         isStyling = true
         storage.beginEditing()
@@ -122,6 +123,8 @@ public final class EditorController: NSObject {
             ranges.append(active)
         }
         revealed = active
+        // Every edit can move the rule (a paragraph grew), so always redraw it.
+        textView.focusRange = active
         guard !ranges.isEmpty else { return }
 
         isStyling = true
@@ -247,8 +250,69 @@ extension EditorController: @MainActor NSLayoutManagerDelegate {
 @MainActor
 public final class EditorTextView: NSTextView {
     public var measure: CGFloat = 680
+    /// Shown, in these attributes, when there's no text.
+    public var placeholder = "Write something…"
+    var placeholderAttributes: [NSAttributedString.Key: Any] = [:]
+
+    /// The paragraph(s) holding the cursor, marked by a rule in the left margin.
+    var focusRange: NSRange? {
+        didSet { setNeedsDisplay(ruleStrip) }
+    }
+
+    /// How far left of the text the rule sits.
+    private let ruleOffset: CGFloat = 17
+
+    private var textLeft: CGFloat {
+        textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 0)
+    }
+
+    /// The strip of margin the rule is drawn in.
+    private var ruleStrip: NSRect {
+        NSRect(x: textLeft - ruleOffset - 2, y: 0, width: 4, height: bounds.height)
+    }
+
+    public override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let rule = focusRuleRect(), rule.intersects(rect) else { return }
+        EditorColors.focusRule.setFill()
+        rule.fill()
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if string.isEmpty, !placeholder.isEmpty {
+            let origin = NSPoint(x: textLeft, y: textContainerOrigin.y)
+            (placeholder as NSString).draw(at: origin, withAttributes: placeholderAttributes)
+        }
+    }
+
+    /// From the top of the focused paragraph's first line to the bottom of its
+    /// last, not counting paragraph spacing.
+    private func focusRuleRect() -> NSRect? {
+        guard let focusRange, let lm = layoutManager, let container = textContainer,
+              (string as NSString).length > 0 else { return nil }
+        var used = NSRect.null
+        if focusRange.length > 0 {
+            let glyphs = lm.glyphRange(forCharacterRange: focusRange, actualCharacterRange: nil)
+            lm.enumerateLineFragments(forGlyphRange: glyphs) { _, usedRect, _, _, _ in
+                used = used.union(usedRect)
+            }
+        } else if lm.extraLineFragmentTextContainer === container {
+            used = lm.extraLineFragmentUsedRect // an empty last line
+        }
+        guard !used.isNull else { return nil }
+        return NSRect(x: textLeft - ruleOffset, y: used.minY + textContainerOrigin.y,
+                      width: 1, height: used.height)
+    }
+
+    private var isSizing = false
 
     public override func setFrameSize(_ newSize: NSSize) {
+        // NSTextView calls this again from inside super (sizing to its
+        // container); only the outer call, with the real width, sets the column.
+        if isSizing { return super.setFrameSize(newSize) }
+        isSizing = true
+        defer { isSizing = false }
         let column = min(measure, max(200, newSize.width - 96))
         let inset = max(48, ((newSize.width - column) / 2).rounded(.down))
         let rightMargin = newSize.width - inset - column

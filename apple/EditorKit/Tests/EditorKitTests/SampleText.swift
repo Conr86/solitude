@@ -11,6 +11,8 @@ Some days he wrote more. On the ninth day he had written ***nothing at all***, a
 
 He found the letter wedged beneath the door — *damp*, the ink bled to the colour of bruises. The handwriting was his sister's: careful, slanted, a little impatient. **She was coming back.** Not *soon*, not *perhaps*, but on the next tide.
 
+“You read it, then,” said the boatman, leaning on the rail. “She said you *would*, eventually, though she didn't say **when**, and I wasn't about to ask.” He waited for an answer that didn't come. "Straight quotes too," he added, "and one that never closes, running on past the end of the line until the paragraph stops
+
 ***
 
 ### Notes for testing

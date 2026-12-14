@@ -17,7 +17,11 @@ final class WrapStabilityTests: XCTestCase {
         let editor = EditorController(text: sampleText)
         let tv = editor.textView
         tv.isVerticallyResizable = true
-        tv.frame = NSRect(x: 0, y: 0, width: width, height: 4000)
+        // setFrameSize, as a window's resizing calls it: assigning `frame` doesn't
+        // reach EditorTextView's override, which would leave the narrowest column.
+        tv.setFrameSize(NSSize(width: width, height: 4000))
+        XCTAssertEqual((tv.textContainer as! ColumnTextContainer).columnWidth, min(tv.measure, width - 96),
+                       file: file, line: line)
         let lm = tv.layoutManager!
         let text = tv.textStorage!.string as NSString
 
