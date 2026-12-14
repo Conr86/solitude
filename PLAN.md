@@ -137,12 +137,15 @@ The Milestone 0 spike (`spike/editor`) proved this approach. Its README describe
 - Swift calls a trivial core function.
 - Build script you can run from Xcode or the CLI.
 
-### 2. Storage
-- Settle the [Core API conventions](#core-api-conventions) first: `CoreError`, object handles, threading.
-- SQLite schema above, via `rusqlite`.
-- Create, load and save Loro docs (snapshot plus updates, periodic compaction).
-- Debounced autosave, with persistence off the main thread.
-- UUIDv7 IDs; workspace scoping everywhere.
+### 2. Storage ✅
+- Core API conventions settled as written above: `CoreError`, `Store` and `Document` objects, async exports for anything that touches the disk.
+- One SQLite file holds every workspace (`Store.open(path:)`). A core-owned worker thread owns the connection; every query is a job sent to it, so work happens in the order it was asked for.
+- Content docs are a `LoroText` named `content`. `Document.splice(start:deleteLen:insert:)` takes UTF-16 positions, like `NSTextStorage.replaceCharacters(in:with:)`.
+- **Autosave is a throttle, not a debounce:** unsaved edits are written at most 1 s after the first one, so continuous typing still saves every second. Each save appends one Loro update covering everything since the last save.
+- **Compaction:** once a doc has 100 updates (checked after each save, and on load), they're folded into a new snapshot in one transaction. This answers the compaction open question for now.
+- Dropping a `Document` hands its unsaved changes to the worker; `Store.flush()` saves everything now and is what the app calls before quitting.
+- Opening a document that's already open returns the same underlying doc, so two copies never save competing edits.
+- Each workspace gets a `workspace` doc row now; Milestone 4 fills it with the tree.
 
 ### 3. Editor ↔ LoroText
 - **Create the Xcode app target**, and fix how it builds the core. Xcode builds package dependencies *before* the app target's own Run Script phases. So the README's Run Script approach can't work as written: on a fresh clone SolitudeCore won't resolve (its xcframework doesn't exist yet), and after a core change it compiles against stale bindings. Run `build-core.sh` from an Aggregate target that the app depends on, or from a scheme pre-action, and verify it from a fresh clone.
@@ -200,7 +203,7 @@ The Milestone 0 spike (`spike/editor`) proved this approach. Its README describe
 
 ## Open questions
 
-- Compaction policy: when to snapshot versus keep appending updates.
+- Compaction policy: every 100 updates for now (Milestone 2). Revisit if snapshots of long chapters get slow to write.
 - How much Loro history to retain, and whether to offer "named versions" (e.g. "Draft 2").
 - Frontmatter format for export, and how faithfully it should round-trip on re-import.
 - Collaboration with other people: is it ever wanted, or is this single-user multi-device only?

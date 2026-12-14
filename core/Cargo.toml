@@ -9,4 +9,13 @@ name = "solitude_core"
 crate-type = ["lib", "staticlib", "cdylib"]
 
 [dependencies]
+loro = "1.21"
+oneshot = { version = "0.2", features = ["std", "async"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+thiserror = "2"
 uniffi.workspace = true
+uuid = { version = "1.29", features = ["v7"] }
+
+[dev-dependencies]
+pollster = "1.0.3"
+tempfile = "3.27.0"

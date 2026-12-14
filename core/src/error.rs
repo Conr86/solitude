@@ -1,0 +1,39 @@
+//! The one error type every fallible export returns. Swift sees it as `throws`.
+
+/// Something the core couldn't do.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum CoreError {
+    /// SQLite failed: disk full, permissions, a locked or damaged file.
+    #[error("storage error: {message}")]
+    Storage { message: String },
+
+    /// Stored Loro data couldn't be read back.
+    #[error("document {id} is damaged: {message}")]
+    Corrupt { id: String, message: String },
+
+    /// No workspace or document has this ID.
+    #[error("not found: {id}")]
+    NotFound { id: String },
+
+    /// An ID that isn't a UUID.
+    #[error("invalid ID: {id}")]
+    InvalidId { id: String },
+
+    /// A UTF-16 range outside the text, or one that splits a surrogate pair.
+    #[error("invalid range {start}..{end} in text of length {len}")]
+    InvalidRange { start: u64, end: u64, len: u64 },
+
+    /// The store's background thread has stopped, so nothing can be saved.
+    #[error("the store is closed")]
+    Closed,
+}
+
+impl From<rusqlite::Error> for CoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        CoreError::Storage {
+            message: e.to_string(),
+        }
+    }
+}
+
+pub type Result<T, E = CoreError> = std::result::Result<T, E>;

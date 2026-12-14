@@ -1,5 +1,15 @@
 //! Solitude's core: storage, CRDT, parsing and export, exposed to Swift via UniFFI.
 
+mod db;
+mod doc;
+mod error;
+mod store;
+mod worker;
+
+pub use doc::Document;
+pub use error::CoreError;
+pub use store::{Store, Workspace};
+
 uniffi::setup_scaffolding!();
 
 /// The core library's version, for checking that the bridge is wired up.
