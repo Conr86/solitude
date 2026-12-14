@@ -188,14 +188,14 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 - The app opens the first document of the first workspace (`Store.documents`), creating both if needed, and flushes on quit.
 - **Done:** the feel checklist in `apple/EditorKit/README.md` passes in the app, by hand and (for the automated items) against Loro-backed text in `SolitudeTests`.
 
-### 4. Project structure
+### 4. Project structure ✅
 - Workspace doc with the `nodes` `LoroTree`, opened as a `WorkspaceTree` handle that saves itself like a `Document`. The core enforces the [domain model](#domain-model) rules, so the UI can't build a tree they forbid.
 - Content docs that predate the tree (Milestone 3's) are adopted as top-level documents, so no text is left unreachable.
 - Sidebar: an `NSOutlineView` in the SwiftUI split view, like the editor. SwiftUI's `List` can't drag between levels of a tree.
 - Create, rename, delete, drag to reorder and to move between parents.
 - `in_manuscript` toggle, and a project's world link.
 - **Built:** the core tree with its rules (Rust tests and a bridge test), and the sidebar: create with ⌘N / ⇧⌘N / the + menu / the context menu, inline rename (Return), delete with confirmation (⌘⌫), drag and drop, manuscript and world items in the context menu. Out-of-manuscript nodes inside a project are dimmed. Expanded rows and the selection survive relaunch.
-- **Left to check by hand:** dragging (reordering, moving between parents, refused drops), the world submenu, and the dimming.
+- **Done:** dragging (reordering, moving between parents, refused drops), the world submenu and the dimming checked by hand in the app.
 
 ### 5. Export & compile
 - Project → folder of `.md` files with frontmatter (id, kind, order, in_manuscript).
