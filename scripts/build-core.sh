@@ -36,9 +36,12 @@ done
 cargo_flags=(-p solitude-core)
 [[ $profile == release ]] && cargo_flags+=(--release)
 
-# Xcode exports SDK and deployment variables that confuse cargo's host builds.
-unset SDKROOT MACOSX_DEPLOYMENT_TARGET
-export MACOSX_DEPLOYMENT_TARGET=14.0
+# Xcode exports SDKROOT, which confuses cargo's host builds (build scripts, proc macros).
+unset SDKROOT
+# The deployment target comes from the package's platforms, so there's one place to change it.
+macos_major="$(sed -n 's/.*\.macOS(\.v\([0-9]*\)).*/\1/p' "$PKG/Package.swift")"
+[[ -n $macos_major ]] || { echo "error: no .macOS(.vN) platform in $PKG/Package.swift" >&2; exit 1; }
+export MACOSX_DEPLOYMENT_TARGET="$macos_major.0"
 
 libs=()
 for arch in "${archs[@]}"; do
@@ -70,11 +73,15 @@ else
   cp "${libs[0]}" "$WORK/lib$LIB.a"
 fi
 
+# Only replace the xcframework when it changes, so Swift doesn't relink needlessly.
 XCF="$PKG/$FFI_MODULE.xcframework"
-rm -rf "$XCF"
 xcodebuild -create-xcframework \
   -library "$WORK/lib$LIB.a" -headers "$WORK/headers" \
-  -output "$XCF" >/dev/null
+  -output "$WORK/$FFI_MODULE.xcframework" >/dev/null
+if ! diff -rq "$WORK/$FFI_MODULE.xcframework" "$XCF" >/dev/null 2>&1; then
+  rm -rf "$XCF"
+  cp -R "$WORK/$FFI_MODULE.xcframework" "$XCF"
+fi
 
 # Only touch the Swift file when it changes, so Swift doesn't recompile needlessly.
 swift_out="$PKG/Sources/SolitudeCore/SolitudeCore.swift"

@@ -2,7 +2,10 @@ import Testing
 import SolitudeCore
 
 @Test func coreVersionCrossesTheBridge() {
-    #expect(coreVersion() == "0.1.0")
+    // Semver-shaped, without pinning a number that changes on every release.
+    let parts = coreVersion().split(separator: ".")
+    #expect(parts.count == 3)
+    #expect(parts.allSatisfy { Int($0) != nil })
 }
 
 @Test func stringsSurviveTheRoundTrip() {

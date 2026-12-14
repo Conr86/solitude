@@ -1,0 +1,72 @@
+# Solitude Markdown
+
+The Markdown dialect that Solitude stores, displays, imports and exports. It is the contract between the editor (`MarkdownScanner`), import, export and word counts. If they disagree, this document wins: fix the code or change this document, never neither.
+
+The design goal: a **line-oriented subset of CommonMark**. The editor can style any line on its own, without looking at its neighbours, and export can turn any document into CommonMark that renders the same way in Obsidian, pandoc or GitHub.
+
+## Stored text
+
+- Line endings are `\n` only. Import and paste convert `\r\n`, `\r`, U+2028 and U+2029 to `\n`.
+- All positions, in the editor and across the Swift/Rust bridge, are **UTF-16 code unit** offsets.
+- Typographic characters (curly quotes, em dashes, ellipses) are stored as typed. There is no SmartyPants-style conversion on export.
+
+## Blocks
+
+**One line is one block.** A single `\n` ends a block. This matches the editor (`NSString` paragraphs) and the writer-app convention (iA Writer, Ulysses, Bear): Enter starts a new paragraph.
+
+Blank lines are allowed and kept, but mean nothing. Spacing between paragraphs comes from styling, not from blank lines.
+
+A line is one of these, checked in order:
+
+| Block | Syntax | Notes |
+|---|---|---|
+| Scene break | Three or more of the same character, `*`, `-` or `_`, optionally separated by spaces or tabs, and nothing else | `***` is canonical. Shown as a centred ornament. |
+| Heading | 1–6 `#`, then a space or the end of the line | Must start at column 0. `#hashtag` is a paragraph. Closing `#`s are literal text. |
+| Block quote | `>` followed by an optional space | One level only. `>>` is a quote whose text starts with `>`. |
+| Paragraph | Anything else | |
+
+Not supported, and stored and shown as plain paragraph text: setext headings (`===` / `---` underlines), indented code, fenced code, lists, tables, HTML, link reference definitions. Lists and links are planned (see PLAN.md); when they arrive, they are added here first.
+
+## Inline
+
+Inline styles live inside one block and **never cross a line**.
+
+| Style | Syntax |
+|---|---|
+| Italic | `*text*` or `_text_` |
+| Bold | `**text**` or `__text__` |
+| Bold italic | `***text***` or `___text___` |
+
+Rules:
+
+1. An opening run is 1–3 of the same delimiter character, followed by a non-whitespace character.
+2. The closing run is the next run of **exactly the same length and character**, preceded by a non-whitespace character. Content must be non-empty.
+3. `_` never opens or closes inside a word: `snake_case_words` stay plain. `*` may: `un*frigging*believable` is italic.
+4. Bold and italic nest inside each other (`**bold *italic* bold**`, `*italic **bold** italic*`). Bold italic (`***`) does not contain further emphasis.
+5. A run that is never closed is literal text, shown as typed.
+6. A backslash before `*`, `_`, `#`, `>` or `\` makes that character literal, and the backslash is a hidden marker. *(Not yet implemented in `MarkdownScanner`: Milestone 3.)*
+
+This is deliberately simpler than CommonMark's delimiter rules. Every document is still valid CommonMark, and for the text writers actually type it renders the same way. Known differences are edge cases like `**a*b**`, which this dialect leaves plain.
+
+## Display
+
+- Markers (the characters in the syntax above, plus the heading and quote prefixes) are hidden, except in the paragraph containing the selection.
+- Scene break characters are never hidden. They are restyled instead.
+
+## Export (to CommonMark)
+
+Export turns the line model into standard CommonMark. It is lossless in meaning:
+
+- Non-empty blocks are separated by exactly one blank line. Blank lines in the stored text are dropped.
+- Consecutive quote lines become one block quote of separate paragraphs (`> a\n>\n> b`).
+- A scene break is written as `***`, so a scene break after a paragraph can never be read as a setext heading.
+- Leading spaces and tabs on paragraph lines are removed, so they can't be read as indented code.
+
+## Import (from CommonMark / Obsidian)
+
+Import is the inverse:
+
+- Each CommonMark paragraph becomes one line. Soft-wrapped lines inside a paragraph are joined with a single space, which also mends emphasis split across hard-wrapped lines.
+- Blank lines between paragraphs are removed.
+- YAML frontmatter is read as metadata, not content.
+- Anything unsupported is kept as literal text, so no words are lost.

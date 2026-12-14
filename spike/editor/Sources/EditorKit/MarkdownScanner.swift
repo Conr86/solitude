@@ -1,8 +1,7 @@
 import Foundation
 
 /// A styled region of one paragraph. All ranges are UTF-16 offsets into the
-/// whole document (NSString / NSRange semantics), matching what the Rust core
-/// will eventually return across the FFI boundary.
+/// whole document (NSString / NSRange semantics).
 public struct MarkdownSpan: Equatable {
     public enum Kind: Equatable {
         case heading(Int)
@@ -26,8 +25,8 @@ public struct MarkdownSpan: Equatable {
     }
 }
 
-/// Throwaway Swift scanner for the spike. Milestone 3 replaces this with
-/// pulldown-cmark in the Rust core, returning the same span shape.
+/// Scans one line of Solitude Markdown (docs/MARKDOWN.md) into spans.
+/// Not yet implemented from the spec: backslash escapes (Milestone 3).
 public enum MarkdownScanner {
     private static let star = UInt16(UInt8(ascii: "*"))
     private static let underscore = UInt16(UInt8(ascii: "_"))
