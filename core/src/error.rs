@@ -23,6 +23,10 @@ pub enum CoreError {
     #[error("invalid range {start}..{end} in text of length {len}")]
     InvalidRange { start: u64, end: u64, len: u64 },
 
+    /// A change the domain model forbids, such as a project inside a project.
+    #[error("not allowed: {reason}")]
+    NotAllowed { reason: String },
+
     /// The store's background thread has stopped, so nothing can be saved.
     #[error("the store is closed")]
     Closed,

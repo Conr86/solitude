@@ -40,7 +40,11 @@ struct EditorView: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = true
         scroll.documentView = tv
-        DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
+        DispatchQueue.main.async {
+            // Not while a title is being typed in the sidebar (a new document's, say).
+            if let editing = tv.window?.firstResponder as? NSTextView, editing.isFieldEditor { return }
+            tv.window?.makeFirstResponder(tv)
+        }
         return scroll
     }
 

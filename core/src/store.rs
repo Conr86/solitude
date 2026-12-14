@@ -11,9 +11,11 @@ use uuid::Uuid;
 use crate::db::{self, DocKind, WorkspaceRow};
 use crate::doc::{Document, PersistedDoc};
 use crate::error::{CoreError, Result};
+use crate::tree::WorkspaceTree;
 use crate::worker::{self, Msg};
 
-/// A workspace: the top-level scope for projects and their documents.
+/// A workspace: the top-level scope for a tree of projects, worlds, folders
+/// and documents.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Workspace {
     pub id: String,
@@ -91,13 +93,13 @@ impl Store {
         .await?;
         let loro = PersistedDoc::new_loro();
         let saved = loro.oplog_vv();
-        Ok(self.register(PersistedDoc::new(
+        Ok(Arc::new(Document::new(self.register(PersistedDoc::new(
             id,
             workspace_id,
             loro,
             saved,
             self.tx.clone(),
-        )))
+        )))))
     }
 
     /// The IDs of a workspace's content documents, oldest first.
@@ -126,13 +128,31 @@ impl Store {
             Ok((workspace_id, loro, saved))
         })
         .await?;
-        Ok(self.register(PersistedDoc::new(
+        Ok(Arc::new(Document::new(self.register(PersistedDoc::new(
             id,
             workspace_id,
             loro,
             saved,
             self.tx.clone(),
-        )))
+        )))))
+    }
+
+    /// Opens a workspace's tree, or returns it if it's already open.
+    pub async fn open_workspace(&self, workspace_id: String) -> Result<Arc<WorkspaceTree>> {
+        let workspace_id = parse_id(workspace_id)?;
+        let ws_id = workspace_id.clone();
+        let doc_id = worker::run(&self.tx, move |w| {
+            db::workspace_doc(&w.conn, &ws_id)?.ok_or(CoreError::NotFound { id: ws_id })
+        })
+        .await?;
+        if let Some(doc) = self.already_open(&doc_id) {
+            return Ok(Arc::new(WorkspaceTree::new(doc)));
+        }
+        let id = doc_id.clone();
+        let (loro, saved) = worker::run(&self.tx, move |w| w.load(&id)).await?;
+        Ok(Arc::new(WorkspaceTree::new(self.register(
+            PersistedDoc::new(doc_id, workspace_id, loro, saved, self.tx.clone()),
+        ))))
     }
 
     /// Saves every unsaved change now. Call before the app quits.
@@ -149,19 +169,19 @@ impl Store {
 
     /// Records a newly loaded doc as open. If another call opened the same doc
     /// meanwhile, keeps that one and drops this copy (it has no edits yet).
-    fn register(&self, doc: PersistedDoc) -> Arc<Document> {
+    fn register(&self, doc: PersistedDoc) -> Arc<PersistedDoc> {
         let mut open = self.open_docs.lock().unwrap_or_else(|e| e.into_inner());
         open.retain(|_, d| d.strong_count() > 0);
         if let Some(existing) = open.get(&doc.id).and_then(Weak::upgrade) {
-            return Arc::new(Document::new(existing));
+            return existing;
         }
         let doc = Arc::new(doc);
         open.insert(doc.id.clone(), Arc::downgrade(&doc));
-        Arc::new(Document::new(doc))
+        doc
     }
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     Uuid::now_v7().to_string()
 }
 

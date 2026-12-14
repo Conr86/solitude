@@ -147,6 +147,23 @@ pub fn doc_workspace(conn: &Connection, id: &str, kind: DocKind) -> Result<Optio
         .optional()?)
 }
 
+/// The ID of a workspace's workspace doc, or `None` if there's no such workspace.
+pub fn workspace_doc(conn: &Connection, workspace_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM docs WHERE workspace_id = ?1 AND kind = 'workspace'",
+            [workspace_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Deletes a doc and everything stored for it.
+pub fn delete_doc(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM docs WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Everything needed to rebuild a doc: its snapshot (if any) followed by its
 /// updates in order. Also returns how many of the blobs are updates.
 pub fn doc_blobs(conn: &Connection, id: &str) -> Result<(Vec<Vec<u8>>, usize)> {

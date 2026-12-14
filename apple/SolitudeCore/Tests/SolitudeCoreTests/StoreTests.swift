@@ -43,3 +43,28 @@ private func withStorePath(_ body: (String) async throws -> Void) async throws {
         await #expect(throws: CoreError.self) { try await store.openDocument(id: "not-a-uuid") }
     }
 }
+
+@Test func treeChangesCrossTheBridge() async throws {
+    try await withStorePath { path in
+        let store = try await Store.open(path: path)
+        let ws = try await store.createWorkspace(name: "Writing")
+        let tree = try await store.openWorkspace(workspaceId: ws.id)
+        let project = try await tree.create(kind: .project, title: "The Lighthouse", parent: nil, index: .max)
+        let world = try await tree.create(kind: .world, title: "The Drowned Coast", parent: nil, index: .max)
+        _ = try await tree.create(kind: .document, title: "Landfall", parent: project, index: .max)
+        try tree.setWorld(project: project, world: world)
+
+        let nodes = tree.nodes()
+        #expect(nodes.map(\.title) == ["The Lighthouse", "Landfall", "The Drowned Coast"])
+        #expect(nodes[0].world == world)
+        #expect(nodes[1].manuscript)
+        #expect(!tree.canCreate(kind: .project, parent: world))
+        #expect(throws: CoreError.self) {
+            try tree.moveNode(id: project, parent: world, index: 0)
+        }
+        // A document's content doc opens like any other.
+        let doc = try await store.openDocument(id: try #require(nodes[1].docId))
+        try doc.splice(start: 0, deleteLen: 0, insert: "The tide came in.")
+        #expect(doc.text() == "The tide came in.")
+    }
+}

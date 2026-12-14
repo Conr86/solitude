@@ -1,4 +1,5 @@
 import AppKit
+import SolitudeCore
 import SwiftUI
 
 @main
@@ -9,33 +10,93 @@ struct SolitudeApp: App {
         Window("Solitude", id: "main") {
             ContentView(model: appDelegate.model)
         }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 960, height: 760)
+        .defaultSize(width: 1180, height: 780)
         .commands {
             TextEditingCommands()
+            SidebarCommands()
+            CommandGroup(replacing: .newItem) {
+                NewNodeButtons(model: appDelegate.model)
+            }
         }
     }
 }
 
-struct ContentView: View {
+/// New Document, Folder, Project and World, placed next to the selection.
+struct NewNodeButtons: View {
     let model: AppModel
+
+    var body: some View {
+        Button("New Document") { create(.document) }
+            .keyboardShortcut("n")
+        Button("New Folder") { create(.folder) }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        Divider()
+        Button("New Project") { create(.project) }
+        Button("New World") { create(.world) }
+    }
+
+    private func create(_ kind: NodeKind) {
+        Task { await model.createNearSelection(kind) }
+    }
+}
+
+struct ContentView: View {
+    @Bindable var model: AppModel
 
     var body: some View {
         Group {
             switch model.state {
             case .loading:
                 Color.clear
-            case .ready(let document):
-                EditorView(document: document)
-                    .ignoresSafeArea()
+            case .ready:
+                NavigationSplitView {
+                    SidebarView(model: model)
+                        .navigationSplitViewColumnWidth(min: 180, ideal: 240, max: 400)
+                        .toolbar {
+                            ToolbarItem {
+                                Menu {
+                                    NewNodeButtons(model: model)
+                                } label: {
+                                    Label("New", systemImage: "plus")
+                                }
+                            }
+                        }
+                } detail: {
+                    detail
+                }
             case .failed(let message):
                 ContentUnavailableView("Couldn't open your writing",
                                        systemImage: "exclamationmark.triangle",
                                        description: Text(message))
             }
         }
-        .frame(minWidth: 480, minHeight: 320)
+        .frame(minWidth: 640, minHeight: 320)
+        .navigationTitle(selectedTitle)
         .task { await model.load() }
+        .alert("Something went wrong",
+               isPresented: Binding(get: { model.errorMessage != nil },
+                                    set: { if !$0 { model.errorMessage = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let document = model.document {
+            EditorView(document: document)
+                .id(document.id())
+                .ignoresSafeArea(edges: .bottom)
+        } else if let id = model.selection, model.outline.node(id)?.kind == .document {
+            Color.clear // opening
+        } else {
+            ContentUnavailableView("No Document Selected", systemImage: "doc.text",
+                                   description: Text("Choose a document in the sidebar, or press ⌘N to start one."))
+        }
+    }
+
+    private var selectedTitle: String {
+        model.selection.flatMap { model.outline.node($0)?.title } ?? "Solitude"
     }
 }
 

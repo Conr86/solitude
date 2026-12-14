@@ -27,7 +27,7 @@ The original intent was to write the rebuild by hand; the priority is now gettin
 | Area | Decision | Notes |
 |---|---|---|
 | Platform | macOS only (for now) | Web may come later by reusing the Rust core via WASM. |
-| UI | Swift: SwiftUI for app chrome, AppKit `NSTextView` for the editor | SwiftUI `TextEditor` is too limited for the styling and CRDT binding we need. |
+| UI | Swift: SwiftUI for app chrome, AppKit `NSTextView` for the editor and `NSOutlineView` for the sidebar tree | SwiftUI `TextEditor` is too limited for the styling and CRDT binding we need, and SwiftUI's `List` can't drag between levels of a tree. |
 | Text system | **TextKit 1** | Decided in Milestone 0. Hiding markers with glyph properties in the `NSLayoutManager` delegate is well-trodden and works. Trade-off: Apple's inline Writing Tools need TextKit 2, so we only get the panel version. |
 | Business logic | Rust core library | Owns storage, CRDT, export, word counts. Later: sync client. |
 | Swift/Rust bridge | UniFFI | Built into an xcframework. Swift never talks to Loro directly. See [Core API conventions](#core-api-conventions). |
@@ -48,7 +48,8 @@ The original intent was to write the rebuild by hand; the priority is now gettin
 ```
 ┌──────────────────────────────────────────────┐
 │ Swift app                                    │
-│  - SwiftUI: sidebar, project tree, settings  │
+│  - SwiftUI: window, settings                 │
+│  - AppKit NSOutlineView: the sidebar tree    │
 │  - AppKit NSTextView: the editor             │
 │  - Scans Markdown, styles it, hides markers  │
 └───────────────┬──────────────────────────────┘
@@ -75,19 +76,50 @@ Settle these in Milestone 2, before the API surface grows.
 ### Loro document layout
 
 - **One workspace doc per workspace.** It holds the structure and metadata:
-  - a `LoroTree` of nodes (project, folder, chapter, scene, note)
-  - per-node metadata: title, kind, `in_manuscript`, word-count goal, timestamps
-  - Loro assigns tree nodes their own IDs (peer + counter). They are not UUIDv7. Each writable node's metadata stores its content doc's UUIDv7 `doc_id`, and that is the ID used everywhere outside the tree.
-- **One content doc per writable node.** It holds a single `LoroText` of Markdown.
+  - one `LoroTree` named `nodes`, holding every node in the workspace (see [Domain model](#domain-model))
+  - per-node metadata in the node's meta map: `kind`, `title`, and the kind's own fields below
+  - Loro assigns tree nodes their own IDs (`counter@peer`). They are not UUIDv7. Each document node's metadata stores its content doc's UUIDv7 `doc_id`, and that is the ID used everywhere outside the tree. Inside the tree (a project's `world`, the sidebar), nodes are named by their tree ID.
+  - Sibling order uses Loro's fractional index. It is a per-load setting, not stored, so it is switched on every time the doc is opened.
+- **One content doc per document node.** It holds a single `LoroText` of Markdown.
   - This keeps sync and load granular, so you don't load a whole novel to open one scene.
 - **Peer IDs.** Never reuse a Loro peer ID on two devices. If two peers share an ID, their edits corrupt each other. Default: a fresh random peer ID each time a doc is loaded. Only persist one per device if version vectors grow enough to matter.
 
 ### Domain model
 
-- **Workspace** contains **Projects**. A project is a tree of nodes.
-- Node kinds: `folder`, `chapter`, `scene`, `note`.
-- `in_manuscript` flag: tree order plus this flag defines the manuscript (Longform-style).
-- **Compile** joins manuscript nodes, in order, into one document. Export it to Markdown, and later docx/ePub via pandoc.
+A **workspace** holds one tree. Most of it is ordinary folders and documents; two kinds of node are special containers.
+
+| Kind | What it is | Fields | Rules |
+|---|---|---|---|
+| `folder` | Plain grouping | `in_manuscript` (inside a project) | Anywhere |
+| `project` | A story, with a manuscript | `world` (optional tree ID of a world) | Not inside a project or a world |
+| `world` | Reference material for a setting (characters, places…) shared by any projects set there | — | Not inside a project or a world |
+| `document` | Any piece of writing; the only kind with text | `doc_id`, `in_manuscript` (inside a project) | Anywhere, but never has children |
+
+- **Manuscript.** A document is in its project's manuscript when it and every folder between it and the project have `in_manuscript` set. Tree order defines manuscript order (Longform-style). A folder inside a project groups documents into a part, or a chapter made of scenes. New documents and folders inside a project start in the manuscript; anywhere else the flag is stored but means nothing until the node is moved into a project.
+- **Outlines and planning** are documents inside their project, out of the manuscript. By convention an outline sits first. A story that has only been planned is a project holding only an outline.
+- **Worlds.** A project can link to one world, so its world's material is close at hand while writing. Entry types (character, location…) are deliberately left out: a world's folders already sort it. If they're ever wanted, they're one optional metadata key, filled in from folder names. Per-type fields and links between entries come after that, if ever.
+- **Loose notes** are documents in an ordinary folder (an inbox), or at the top level.
+- **Deleting** a node moves it, and everything under it, to Loro's deleted set. The content docs stay in SQLite, so a deletion can be undone from history later. There's no trash UI yet.
+- **Compile** joins a project's manuscript documents, in order, into one document. Export it to Markdown, and later docx/ePub via pandoc.
+
+#### Example: an Obsidian writing vault, mapped
+
+```
+Workspace: Writing
+├─ 📘 The Lighthouse          project · world → The Drowned Coast
+│   ├─ Outline                ← from an Outlines folder (not in manuscript)
+│   ├─ Notes                  a project note (not in manuscript)
+│   ├─ Landfall               in manuscript, in Longform's order
+│   └─ …
+├─ 📘 The Ferryman            a single-file Longform story: a project with one document
+│   ├─ Outline                ← an outline whose name doesn't match the story's
+│   └─ The Ferryman
+├─ 📘 Saltmarsh               planned: only an Outline
+├─ 🌍 The Drowned Coast       world
+│   ├─ Setting overview
+│   ├─ Characters/  Places/  Factions/  Religion/  Language/
+└─ 📁 Notes                   inbox of short drafts and ideas
+```
 
 ### SQLite (local) — first sketch
 
@@ -157,10 +189,13 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 - **Done:** the feel checklist in `apple/EditorKit/README.md` passes in the app, by hand and (for the automated items) against Loro-backed text in `SolitudeTests`.
 
 ### 4. Project structure
-- Workspace doc with `LoroTree`.
-- SwiftUI sidebar: projects → folders/chapters/scenes/notes.
-- Create, rename, delete, drag-to-reorder.
-- `in_manuscript` toggle.
+- Workspace doc with the `nodes` `LoroTree`, opened as a `WorkspaceTree` handle that saves itself like a `Document`. The core enforces the [domain model](#domain-model) rules, so the UI can't build a tree they forbid.
+- Content docs that predate the tree (Milestone 3's) are adopted as top-level documents, so no text is left unreachable.
+- Sidebar: an `NSOutlineView` in the SwiftUI split view, like the editor. SwiftUI's `List` can't drag between levels of a tree.
+- Create, rename, delete, drag to reorder and to move between parents.
+- `in_manuscript` toggle, and a project's world link.
+- **Built:** the core tree with its rules (Rust tests and a bridge test), and the sidebar: create with ⌘N / ⇧⌘N / the + menu / the context menu, inline rename (Return), delete with confirmation (⌘⌫), drag and drop, manuscript and world items in the context menu. Out-of-manuscript nodes inside a project are dimmed. Expanded rows and the selection survive relaunch.
+- **Left to check by hand:** dragging (reordering, moving between parents, refused drops), the world submenu, and the dimming.
 
 ### 5. Export & compile
 - Project → folder of `.md` files with frontmatter (id, kind, order, in_manuscript).
@@ -169,7 +204,11 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 - (Later) pandoc for docx/ePub.
 
 ### 6. Import from Obsidian + Longform
-- Read a Longform project (index file plus scene files) into a Solitude project, following the import rules in [docs/MARKDOWN.md](docs/MARKDOWN.md).
+- Read a vault into a workspace, following the import rules in [docs/MARKDOWN.md](docs/MARKDOWN.md) and the [example mapping](#example-an-obsidian-writing-vault-mapped):
+  - A Longform project folder (index file plus scene files) becomes a project. Scenes listed in the index are in the manuscript, in that order; other files are not. A `format: single` file becomes a project with one document.
+  - Outlines are moved into their project, out of the manuscript and first. The import asks which project each outline belongs to (names don't always match), and an outline with no project becomes a project of its own.
+  - A worldbuilding folder becomes a world, its subfolders kept as folders.
+  - Any other folder is imported as a folder.
 - Needs user-granted folder access (security-scoped bookmarks) if the app is sandboxed.
 - **Done when the real novel lives in Solitude and gets written in daily.**
 

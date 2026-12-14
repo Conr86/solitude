@@ -1,19 +1,33 @@
+import AppKit
 import Foundation
 import Observation
 import SolitudeCore
 
-/// Opens the store and the document being written. Until Milestone 4 adds
-/// the project tree, that is the first document of the first workspace.
+/// Opens the store and the workspace tree, tracks the selected node, and opens
+/// the selected document. Every change to the tree goes through here.
 @MainActor @Observable
 final class AppModel {
     enum State {
         case loading
-        case ready(Document)
+        case ready
         case failed(String)
     }
 
     private(set) var state = State.loading
     private(set) var store: Store?
+    private(set) var tree: WorkspaceTree?
+    /// The tree as last read from the core.
+    private(set) var outline = Outline(nodes: [])
+    /// The selected node's tree ID.
+    private(set) var selection: String?
+    /// The selected document, once it has opened.
+    private(set) var document: Document?
+    /// A node whose title the sidebar should start editing (just created).
+    var renaming: String?
+    /// The last thing that went wrong, for an alert.
+    var errorMessage: String?
+
+    private static let selectionKey = "selectedNode"
 
     func load() async {
         guard case .loading = state else { return }
@@ -25,15 +39,106 @@ final class AppModel {
             } else {
                 try await store.createWorkspace(name: "Writing")
             }
-            let document = if let id = try await store.documents(workspaceId: workspace.id).first {
-                try await store.openDocument(id: id)
-            } else {
-                try await store.createDocument(workspaceId: workspace.id)
-            }
-            state = .ready(document)
+            let tree = try await store.openWorkspace(workspaceId: workspace.id)
+            self.tree = tree
+            // Documents written before there was a tree (or left unnamed by a
+            // crash) become top-level documents, so no text is unreachable.
+            _ = try await tree.adoptOrphans()
+            refresh()
+            let saved = UserDefaults.standard.string(forKey: Self.selectionKey)
+            let initial = saved.flatMap { outline.node($0) }
+                ?? outline.nodes.first { $0.kind == .document }
+            select(initial?.id)
+            state = .ready
         } catch {
             state = .failed("\(error)")
         }
+    }
+
+    // MARK: Selection
+
+    func select(_ id: String?) {
+        guard id != selection else { return }
+        selection = id
+        UserDefaults.standard.set(id, forKey: Self.selectionKey)
+        guard let id, let docId = outline.node(id)?.docId, let store else {
+            document = nil
+            return
+        }
+        if document?.id() == docId { return }
+        document = nil
+        Task {
+            do {
+                let opened = try await store.openDocument(id: docId)
+                // Only if it's still what's selected.
+                if self.selection == id { self.document = opened }
+            } catch {
+                self.errorMessage = "Couldn't open “\(self.outline.node(id)?.title ?? "")”: \(error)"
+            }
+        }
+    }
+
+    // MARK: Changes
+
+    /// Creates a node in `parent` at `index`, selects it and starts renaming it.
+    func create(_ kind: NodeKind, in parent: String?, at index: UInt64 = .max) async {
+        guard let tree else { return }
+        do {
+            let id = try await tree.create(kind: kind, title: Self.untitled(kind), parent: parent, index: index)
+            refresh()
+            select(id)
+            renaming = id
+        } catch {
+            fail(error)
+        }
+    }
+
+    /// Creates a node next to the selection: inside it if it's a container
+    /// that allows this kind, after it otherwise, or at the top level.
+    func createNearSelection(_ kind: NodeKind) async {
+        let (parent, index) = placement(for: kind, near: selection)
+        await create(kind, in: parent, at: index)
+    }
+
+    /// Where a new node of `kind` goes when made from `id`'s context.
+    func placement(for kind: NodeKind, near id: String?) -> (parent: String?, index: UInt64) {
+        guard let tree, let id, let node = outline.node(id) else { return (nil, .max) }
+        if node.kind != .document, tree.canCreate(kind: kind, parent: id) {
+            return (id, .max)
+        }
+        if tree.canCreate(kind: kind, parent: node.parent) {
+            return (node.parent, UInt64(outline.index(of: id) + 1))
+        }
+        return (nil, .max)
+    }
+
+    func canCreate(_ kind: NodeKind, in parent: String?) -> Bool {
+        tree?.canCreate(kind: kind, parent: parent) ?? false
+    }
+
+    func rename(_ id: String, to title: String) {
+        perform { try $0.rename(id: id, title: title) }
+    }
+
+    func setInManuscript(_ id: String, _ value: Bool) {
+        perform { try $0.setInManuscript(id: id, inManuscript: value) }
+    }
+
+    func setWorld(of project: String, to world: String?) {
+        perform { try $0.setWorld(project: project, world: world) }
+    }
+
+    func canMove(_ id: String, to parent: String?) -> Bool {
+        tree?.canMove(id: id, parent: parent) ?? false
+    }
+
+    /// Moves a node so it ends up at `index` among `parent`'s children.
+    func move(_ id: String, to parent: String?, at index: UInt64) {
+        perform { try $0.moveNode(id: id, parent: parent, index: index) }
+    }
+
+    func delete(_ id: String) {
+        perform { try $0.delete(id: id) }
     }
 
     /// Writes every unsaved edit. Called before quitting.
@@ -42,6 +147,41 @@ final class AppModel {
             try await store?.flush()
         } catch {
             NSLog("Solitude: couldn't save before quitting: %@", "\(error)")
+        }
+    }
+
+    // MARK: Private
+
+    private func perform(_ change: (WorkspaceTree) throws -> Void) {
+        guard let tree else { return }
+        do {
+            try change(tree)
+        } catch {
+            fail(error)
+        }
+        refresh()
+    }
+
+    private func refresh() {
+        guard let tree else { return }
+        outline = Outline(nodes: tree.nodes())
+        if let selection, outline.node(selection) == nil { select(nil) }
+    }
+
+    private func fail(_ error: Error) {
+        errorMessage = if case CoreError.NotAllowed(let reason) = error {
+            reason.prefix(1).uppercased() + reason.dropFirst() + "."
+        } else {
+            "\(error)"
+        }
+    }
+
+    private static func untitled(_ kind: NodeKind) -> String {
+        switch kind {
+        case .project: "Untitled Project"
+        case .world: "Untitled World"
+        case .folder: "Untitled Folder"
+        case .document: "Untitled"
         }
     }
 
@@ -55,4 +195,40 @@ final class AppModel {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("solitude.db").path
     }
+}
+
+/// The workspace tree as a flat list from the core, with lookups.
+struct Outline: Equatable {
+    let nodes: [Node]
+    private let byId: [String: Node]
+    private let childrenByParent: [String?: [Node]]
+
+    init(nodes: [Node]) {
+        self.nodes = nodes
+        byId = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        childrenByParent = Dictionary(grouping: nodes, by: \.parent)
+    }
+
+    static func == (a: Outline, b: Outline) -> Bool { a.nodes == b.nodes }
+
+    func node(_ id: String) -> Node? { byId[id] }
+
+    func children(of parent: String?) -> [Node] { childrenByParent[parent] ?? [] }
+
+    /// A node's position among its siblings.
+    func index(of id: String) -> Int {
+        children(of: node(id)?.parent).firstIndex { $0.id == id } ?? 0
+    }
+
+    /// The project a node is inside, if any.
+    func project(containing id: String) -> Node? {
+        var parent = node(id)?.parent
+        while let p = parent, let n = node(p) {
+            if n.kind == .project { return n }
+            parent = n.parent
+        }
+        return nil
+    }
+
+    var worlds: [Node] { nodes.filter { $0.kind == .world } }
 }

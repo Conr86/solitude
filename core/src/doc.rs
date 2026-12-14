@@ -24,7 +24,7 @@ pub struct PersistedDoc {
     /// The version last written to the store. Only the worker and `Drop` touch it.
     pub saved: Mutex<VersionVector>,
     unsaved: AtomicBool,
-    tx: Sender<Msg>,
+    pub tx: Sender<Msg>,
 }
 
 impl PersistedDoc {
@@ -56,7 +56,7 @@ impl PersistedDoc {
 
     /// Call after every local edit. Cheap: it messages the worker only when
     /// the doc goes from saved to unsaved.
-    fn edited(self: &Arc<Self>) {
+    pub fn edited(self: &Arc<Self>) {
         if !self.unsaved.swap(true, Ordering::AcqRel) {
             let _ = self.tx.send(Msg::Dirty(Arc::downgrade(self)));
         }

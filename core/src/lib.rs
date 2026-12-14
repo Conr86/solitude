@@ -4,11 +4,13 @@ mod db;
 mod doc;
 mod error;
 mod store;
+mod tree;
 mod worker;
 
 pub use doc::{Document, TextEdit, TextListener};
 pub use error::CoreError;
 pub use store::{Store, Workspace};
+pub use tree::{Node, NodeKind, WorkspaceTree};
 
 uniffi::setup_scaffolding!();
 
