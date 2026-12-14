@@ -62,11 +62,15 @@ Export turns the line model into standard CommonMark. It is lossless in meaning:
 - A scene break is written as `***`, so a scene break after a paragraph can never be read as a setext heading.
 - Leading spaces and tabs on paragraph lines are removed, so they can't be read as indented code.
 
-## Import (from CommonMark / Obsidian)
+## Import (from Obsidian / Markdown files)
 
-Import is the inverse:
+Import keeps paragraphs as they looked in Obsidian, which shows a single newline as a line break (its default, with "Strict line breaks" off):
 
-- Each CommonMark paragraph becomes one line. Soft-wrapped lines inside a paragraph are joined with a single space, which also mends emphasis split across hard-wrapped lines.
-- Blank lines between paragraphs are removed.
+- **Every non-blank line becomes one block.** Consecutive lines are never merged, so paragraphs written without a blank line between them stay separate.
+- Blank lines are removed. Paragraph spacing comes from styling.
+- Trailing spaces and tabs are stripped from every line. This removes the invisible two-space "hard break" at the end of a line.
+- Line endings are normalised to `\n`. A missing final newline is fine.
 - YAML frontmatter is read as metadata, not content.
-- Anything unsupported is kept as literal text, so no words are lost.
+- Anything unsupported (wikilinks, `==highlights==`, `%%comments%%`, callouts) is kept as literal text, so no words are lost.
+
+Hard-wrapped files, where one paragraph is split across several lines, would import as one paragraph per line. If one ever needs importing, add an option to join consecutive lines with a space. Don't build it before then.
