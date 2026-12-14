@@ -20,13 +20,20 @@ open Package.swift                 # open in Xcode
 
 ## Feel checklist
 
-- [ ] Typing inside `**bold**` and `*italic*` feels normal. Markers appear and disappear only as you move between paragraphs.
+`EditingTests` drives the text view through typing, deleting, splitting and joining paragraphs, pasting, undo and redo, IME composition and emoji. After each step it checks that the styling matches what styling the same text from scratch would give. It also checks that typing at the end of a pasted ~200-paragraph chapter stays under a few milliseconds a keystroke. The engine behind these items is covered there:
+
+- [x] Typing inside `**bold**` and `*italic*` keeps styling correct.
+- [x] Undo and redo after typing, pasting and deleting markers. Styling stays correct.
+- [x] IME commit (marked text) and emoji / surrogate pairs restyle correctly.
+- [x] Performance: paste a full chapter and type at the end.
+
+These depend on feel and have to be checked by hand (`swift run EditorSpike`):
+
+- [ ] Markers appear and disappear only as you move between paragraphs, and that feels calm rather than jumpy.
 - [ ] Up and down arrows into a hidden paragraph: where does the caret land after the reveal shifts the text?
 - [ ] Clicking into a hidden paragraph: does the reveal jump the text under the mouse too much?
 - [ ] Left and right arrows never feel stuck.
 - [ ] Double-click a word, drag-select across paragraphs, and Shift-arrow selection.
-- [ ] Undo and redo after typing, pasting and deleting markers. Styling stays correct.
-- [ ] IME: Japanese (Kana) input in a paragraph with emphasis, plus emoji picker (⌃⌘Space) and accent hold (press and hold `e`).
+- [ ] IME by hand: Japanese (Kana) input in a paragraph with emphasis, the emoji picker (⌃⌘Space) and accent hold (press and hold `e`).
 - [ ] Headings, the `> quote` and the scene break `***` look right hidden and revealed.
-- [ ] Performance: paste a full chapter and type at the end.
 - [ ] Spellcheck underlines and the find bar (⌘F) still work.
