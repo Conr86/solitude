@@ -234,6 +234,32 @@ final class EditingTests: XCTestCase {
         assertConsistent("undid paste")
     }
 
+    func testPastedMarkdownDropsBlankLines() {
+        open("Before.\nAfter.\n")
+        caret(after: "Before.\n")
+        paste("# Chapter  \n\nIt was *dark*.\t\n\n\n> A quote.\n\n")
+        XCTAssertEqual(tv.string, "Before.\n# Chapter\nIt was *dark*.\n> A quote.\nAfter.\n")
+        assertConsistent("pasted Obsidian-style Markdown")
+        // A single line is pasted as is, trailing space and all.
+        caret(after: "Before.")
+        paste(" and more ")
+        XCTAssertTrue(tv.string.hasPrefix("Before. and more \n"))
+        // Typing Enter twice still makes a blank line.
+        type("\n\n")
+        XCTAssertTrue(tv.string.hasPrefix("Before. and more \n\n\n"))
+        assertConsistent("typed blank line")
+    }
+
+    func testNormalizingInsertedText() {
+        XCTAssertEqual(normalizingInsertedText("a\r\n\r\nb"), "a\nb")
+        XCTAssertEqual(normalizingInsertedText("\n\na  \n \t\nb\n\n"), "\na\nb\n")
+        XCTAssertEqual(normalizingInsertedText("a\n\nb"), "a\nb")
+        XCTAssertEqual(normalizingInsertedText("one line  "), "one line  ")
+        XCTAssertEqual(normalizingInsertedText("line\n\n"), "line\n\n") // one line: only endings change
+        XCTAssertEqual(normalizingInsertedText("\n"), "\n")
+        XCTAssertEqual(normalizingInsertedText("\r"), "\n")
+    }
+
     func testNormalizingLineEndings() {
         XCTAssertEqual(normalizingLineEndings("a\r\nb\rc\nd\u{2028}e\u{2029}f\r\r\n"), "a\nb\nc\nd\ne\nf\n\n")
         XCTAssertEqual(normalizingLineEndings("🌊\r\n"), "🌊\n")

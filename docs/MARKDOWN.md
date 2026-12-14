@@ -14,7 +14,7 @@ The design goal: a **line-oriented subset of CommonMark**. The editor can style 
 
 **One line is one block.** A single `\n` ends a block. This matches the editor (`NSString` paragraphs) and the writer-app convention (iA Writer, Ulysses, Bear): Enter starts a new paragraph.
 
-Blank lines are allowed and kept, but mean nothing. Spacing between paragraphs comes from styling, not from blank lines.
+Blank lines are allowed and kept, but mean nothing. Spacing between paragraphs comes from styling, not from blank lines. Typing Enter twice still makes one; pasting doesn't (see [Paste](#paste)).
 
 A line is one of these, checked in order:
 
@@ -61,6 +61,10 @@ Export turns the line model into standard CommonMark. It is lossless in meaning:
 - Consecutive quote lines become one block quote of separate paragraphs (`> a\n>\n> b`).
 - A scene break is written as `***`, so a scene break after a paragraph can never be read as a setext heading.
 - Leading spaces and tabs on paragraph lines are removed, so they can't be read as indented code.
+
+## Paste
+
+Pasted (or dropped) text of two or more non-blank lines is a small import, so it follows the import rules below: blank lines are dropped and trailing spaces and tabs are stripped. A line break at the start or end of the pasted text is kept, as one, so a paste can still start or end a paragraph. A single line is pasted as is, apart from its line endings.
 
 ## Import (from Obsidian / Markdown files)
 

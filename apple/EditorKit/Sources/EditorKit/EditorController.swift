@@ -265,12 +265,12 @@ public final class EditorTextView: NSTextView {
         super.setFrameSize(newSize)
     }
 
-    /// Stored text uses `\n` only (docs/MARKDOWN.md). Every change the user
-    /// makes (typing, ⌃↩, paste, drop, services) asks this first, so text with
-    /// other line endings is turned away here and inserted again, normalised.
+    /// Every change the user makes (typing, ⌃↩, paste, drop, services) asks
+    /// this first. Text that `normalizingInsertedText` would change is turned
+    /// away here and inserted again, normalised.
     public override func shouldChangeText(inRanges ranges: [NSValue], replacementStrings strings: [String]?) -> Bool {
         if let strings, strings.count == 1, ranges.count == 1 {
-            let normal = normalizingLineEndings(strings[0])
+            let normal = normalizingInsertedText(strings[0])
             if normal != strings[0] {
                 insertText(normal, replacementRange: ranges[0].rangeValue)
                 return false
@@ -278,6 +278,25 @@ public final class EditorTextView: NSTextView {
         }
         return super.shouldChangeText(inRanges: ranges, replacementStrings: strings)
     }
+}
+
+/// Text on its way into the document, following docs/MARKDOWN.md:
+///
+/// - Line endings become `\n`, always.
+/// - Text of two or more lines (a pasted passage, not a keystroke) follows the
+///   import rules: blank lines are dropped and trailing spaces and tabs are
+///   stripped, since paragraph spacing comes from styling. A line break at
+///   the start or end is kept, as one, so the paste still starts or ends a
+///   paragraph.
+public func normalizingInsertedText(_ text: String) -> String {
+    let normal = normalizingLineEndings(text)
+    let lines = normal.split(separator: "\n", omittingEmptySubsequences: false)
+    let kept = lines.compactMap { line -> Substring? in
+        let trimmed = line[..<(line.lastIndex { $0 != " " && $0 != "\t" }.map { line.index(after: $0) } ?? line.startIndex)]
+        return trimmed.isEmpty ? nil : trimmed
+    }
+    guard kept.count >= 2 else { return normal }
+    return (normal.hasPrefix("\n") ? "\n" : "") + kept.joined(separator: "\n") + (normal.hasSuffix("\n") ? "\n" : "")
 }
 
 /// `text` with `\r\n`, `\r`, U+2028 and U+2029 all turned into `\n`.
