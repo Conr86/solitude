@@ -1,0 +1,4 @@
+[bindings.swift]
+module_name = "SolitudeCore"
+ffi_module_name = "SolitudeCoreFFI"
+ffi_module_filename = "SolitudeCoreFFI"

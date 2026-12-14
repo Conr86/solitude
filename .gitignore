@@ -5,3 +5,7 @@ xcuserdata/
 DerivedData/
 /target/
 *.db
+
+# Built by scripts/build-core.sh
+apple/SolitudeCore/SolitudeCoreFFI.xcframework/
+apple/SolitudeCore/Sources/SolitudeCore/SolitudeCore.swift

@@ -121,7 +121,7 @@ Every row carries a workspace scope, either directly or through its doc, from da
 - **Decide TextKit 1 vs TextKit 2.**
 - Done when typing, arrow keys, selection, undo, and IME all feel right.
 
-### 1. Rust ↔ Swift bridge
+### 1. Rust ↔ Swift bridge ✅
 - Rust crate with UniFFI, built as an xcframework (`uniffi-bindgen` + `xcodebuild -create-xcframework`, or `cargo-swift`).
 - Swift calls a trivial core function.
 - Build script you can run from Xcode or the CLI.

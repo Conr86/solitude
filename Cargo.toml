@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["core", "uniffi-bindgen"]
+
+[workspace.package]
+edition = "2024"
+
+[workspace.dependencies]
+uniffi = "0.33"
+
+[profile.release]
+lto = true
+codegen-units = 1

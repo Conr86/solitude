@@ -1,0 +1,12 @@
+[package]
+name = "solitude-core"
+version = "0.1.0"
+edition.workspace = true
+
+[lib]
+name = "solitude_core"
+# staticlib is linked into the app; cdylib is only read by uniffi-bindgen.
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+uniffi.workspace = true
