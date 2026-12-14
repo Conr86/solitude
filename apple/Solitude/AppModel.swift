@@ -33,13 +33,18 @@ final class AppModel {
     /// What the last import made, for an alert.
     var importMessage: String?
 
+    /// Backs up the store, once it's open.
+    let backups = Backups(storeDirectory: AppModel.storeDirectory)
+
     private static let selectionKey = "selectedNode"
 
     func load() async {
         guard case .loading = state else { return }
         do {
-            let store = try await Store.open(path: try Self.storePath())
+            try FileManager.default.createDirectory(at: Self.storeDirectory, withIntermediateDirectories: true)
+            let store = try await Store.open(path: Self.storePath)
             self.store = store
+            backups.start(store)
             let workspace = if let first = try await store.workspaces().first {
                 first
             } else {
@@ -182,13 +187,14 @@ final class AppModel {
         }
     }
 
-    /// Writes every unsaved edit. Called before quitting.
+    /// Writes every unsaved edit, then backs up. Called before quitting.
     func flush() async {
         do {
             try await store?.flush()
         } catch {
             NSLog("Solitude: couldn't save before quitting: %@", "\(error)")
         }
+        await backups.backUp()
     }
 
     // MARK: Private
@@ -227,14 +233,25 @@ final class AppModel {
     }
 
     /// `~/Library/Application Support/Solitude/solitude.db`, or `$SOLITUDE_STORE`
-    /// (handy for trying things out without touching your writing).
-    private static func storePath() throws -> String {
+    /// (handy for trying things out without touching your writing). Debug
+    /// builds use `Solitude Debug` instead, so working on the app never
+    /// touches the writing in the installed one.
+    private static var storePath: String {
         if let path = ProcessInfo.processInfo.environment["SOLITUDE_STORE"] { return path }
-        let dir = try FileManager.default
-            .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("Solitude", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("solitude.db").path
+        return storeDirectory.appendingPathComponent("solitude.db").path
+    }
+
+    /// The folder holding the store, and by default its backups.
+    static var storeDirectory: URL {
+        if let path = ProcessInfo.processInfo.environment["SOLITUDE_STORE"] {
+            return URL(fileURLWithPath: path).deletingLastPathComponent()
+        }
+        #if DEBUG
+        let name = "Solitude Debug"
+        #else
+        let name = "Solitude"
+        #endif
+        return URL.applicationSupportDirectory.appendingPathComponent(name, isDirectory: true)
     }
 }
 

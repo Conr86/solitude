@@ -155,6 +155,20 @@ impl Store {
         ))))
     }
 
+    /// Writes a consistent copy of the whole store to `path`, a new file,
+    /// after saving every unsaved change. The copy is one self-contained file
+    /// that appears complete or not at all, so it's safe to write into a
+    /// folder that a sync service or backup tool is watching.
+    pub async fn back_up(&self, path: String) -> Result<()> {
+        worker::run(&self.tx, move |w| {
+            // A doc that won't save is retried later; back up everything else now.
+            let saved = w.save_all();
+            db::back_up(&w.conn, std::path::Path::new(&path))?;
+            saved
+        })
+        .await
+    }
+
     /// Saves every unsaved change now. Call before the app quits.
     pub async fn flush(&self) -> Result<()> {
         worker::run(&self.tx, |w| w.save_all()).await
@@ -378,6 +392,26 @@ mod tests {
                 path.join("no/such/dir").to_str().unwrap().into()
             )),
             Err(CoreError::Storage { .. })
+        ));
+    }
+
+    #[test]
+    fn a_backup_holds_everything_including_unsaved_edits() {
+        let (dir, _path, store, ws) = setup();
+        let doc = block_on(store.create_document(ws.id.clone())).unwrap();
+        doc.splice(0, 0, "Not yet saved.".into()).unwrap();
+        let backup = dir.path().join("backup.db");
+        block_on(store.back_up(backup.to_str().unwrap().into())).unwrap();
+        assert!(!dir.path().join("backup.db.partial").exists());
+
+        let restored = open(&backup);
+        assert_eq!(block_on(restored.workspaces()).unwrap(), vec![ws]);
+        let copy = block_on(restored.open_document(doc.id())).unwrap();
+        assert_eq!(copy.text(), "Not yet saved.");
+        // An existing file is never overwritten.
+        assert!(matches!(
+            block_on(store.back_up(backup.to_str().unwrap().into())),
+            Err(CoreError::Io { .. })
         ));
     }
 

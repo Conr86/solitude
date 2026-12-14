@@ -235,6 +235,7 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 ## Later
 
 - **History UI:** browse and restore revisions via Loro history.
+- **Restore Backup… menu item:** pick one of the automatic backups (Settings → Backups), see when it was made, and restore it. The app should back up the current store first, then swap the files while the store is closed, so a restore can itself be undone. Until then, restoring is by hand (see README).
 - **Scheduled backup export** to a folder or git repo.
 - **Server:**
   - Rust (axum).

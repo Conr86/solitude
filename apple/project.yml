@@ -38,9 +38,11 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        LIBRARY_SEARCH_PATHS: $(SRCROOT)/../target/swift-out/lib
-        OTHER_LDFLAGS: -lsolitude_core
         SKIP_INSTALL: YES
+        # Static, so it's linked into the app rather than loaded at launch. A
+        # separate dylib fails the hardened runtime's library validation when
+        # the app is signed ad hoc (no team ID), and the app won't open.
+        MACH_O_TYPE: staticlib
 
   Solitude:
     type: application
@@ -48,11 +50,15 @@ targets:
     sources: [Solitude]
     dependencies:
       - target: SolitudeCore
+        embed: false # linked statically
       - package: EditorKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Solitude
+        # SolitudeCore is static, so whatever links it links the Rust core too.
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/../target/swift-out/lib
+        OTHER_LDFLAGS: -lsolitude_core
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
@@ -73,6 +79,8 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/../target/swift-out/lib
+        OTHER_LDFLAGS: -lsolitude_core
 
 schemes:
   Solitude:

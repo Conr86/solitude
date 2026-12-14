@@ -21,6 +21,13 @@ struct SolitudeApp: App {
                 Button("Import Obsidian Vault…") { appDelegate.model.chooseVault() }
                     .disabled(appDelegate.model.tree == nil || appDelegate.model.importing)
             }
+            CommandGroup(after: .saveItem) {
+                Button("Back Up Now") { Task { await appDelegate.model.backups.backUp() } }
+                    .disabled(appDelegate.model.store == nil || appDelegate.model.backups.running)
+            }
+        }
+        Settings {
+            SettingsView(backups: appDelegate.model.backups)
         }
     }
 }
@@ -132,8 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// Saves before quitting. Autosave runs within a second of any edit, so
-    /// this only ever writes the last moment's typing.
+    /// Saves and backs up before quitting. Autosave runs within a second of
+    /// any edit, so this only ever writes the last moment's typing.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await model.flush()

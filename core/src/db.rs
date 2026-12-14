@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 
 /// Each entry upgrades the schema by one version (`PRAGMA user_version`).
 /// Never edit a released entry: append a new one.
@@ -241,4 +241,26 @@ pub fn replace_snapshot(conn: &mut Connection, id: &str, blob: &[u8]) -> Result<
     tx.execute("DELETE FROM doc_updates WHERE doc_id = ?1", [id])?;
     tx.commit()?;
     Ok(())
+}
+
+/// Copies the whole database to `path`, which must not exist yet. It's
+/// written under a temporary name and renamed when complete, so `path` never
+/// holds a partial copy.
+pub fn back_up(conn: &Connection, path: &Path) -> Result<()> {
+    let io = |message: String| CoreError::Io {
+        path: path.display().to_string(),
+        message,
+    };
+    if path.exists() {
+        return Err(io("a file with that name already exists".into()));
+    }
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = std::path::PathBuf::from(partial);
+    let _ = std::fs::remove_file(&partial); // left by a crash
+    let partial_str = partial
+        .to_str()
+        .ok_or_else(|| io("the path isn't valid UTF-8".into()))?;
+    conn.execute("VACUUM INTO ?1", [partial_str])?;
+    std::fs::rename(&partial, path).map_err(|e| io(e.to_string()))
 }

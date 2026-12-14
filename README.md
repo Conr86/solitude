@@ -35,4 +35,16 @@ cd apple && xcodegen && open Solitude.xcodeproj   # then ⌘R
 
 Run `xcodegen` again after adding or removing files. You don't need to run `build-core.sh` first: the project's `SolitudeCore` framework target runs it as its first build phase, so the Rust core and bindings are always rebuilt before anything compiles against them. (A SwiftPM dependency can't do this, because Xcode builds packages before any script phase. So the app compiles the generated bindings itself and doesn't use the `SolitudeCore` package.)
 
-The app keeps everything in `~/Library/Application Support/Solitude/solitude.db`. Set `SOLITUDE_STORE=/some/other.db` in the scheme's environment to try things without touching your writing.
+### Installing
+
+```sh
+scripts/install-app.sh        # Release build, ad-hoc signed, into /Applications (quit Solitude first)
+```
+
+The installed app keeps everything in `~/Library/Application Support/Solitude/solitude.db`. Debug builds (from Xcode) use `~/Library/Application Support/Solitude Debug/` instead, so working on the app never touches your writing. Set `SOLITUDE_STORE=/some/other.db` in the scheme's environment to use another store.
+
+### Backups
+
+The app copies the whole store into a backup folder when it opens, every hour, and when it quits (`Store.back_up`, SQLite's `VACUUM INTO`). It keeps the 10 newest copies and one a day for 30 days. The folder defaults to `Backups` next to the store; choose another in Settings (⌘,). Each copy is one complete file, so the backup folder can be in iCloud Drive or Dropbox. The live store can't: sync services copy its `-wal` and `-shm` files separately and can corrupt it.
+
+To restore: quit Solitude, delete `solitude.db`, `solitude.db-wal` and `solitude.db-shm` from the store folder, and copy a backup there as `solitude.db`.
