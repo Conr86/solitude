@@ -24,6 +24,9 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
       # rustup is preinstalled; rust-toolchain.toml selects the version.
       - name: Check
         run: scripts/check.sh

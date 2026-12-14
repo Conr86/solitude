@@ -1,6 +1,7 @@
 import XCTest
 @testable import EditorKit
 
+@MainActor
 final class MarkdownScannerTests: XCTestCase {
     private func scan(_ s: String) -> [MarkdownSpan] {
         let ns = s as NSString
@@ -49,5 +50,22 @@ final class MarkdownScannerTests: XCTestCase {
 
     func testHeadingWithInline() {
         XCTAssertEqual(scan("# A *b*").map(\.kind), [.heading(1), .italic])
+    }
+
+    func testEscapes() {
+        func esc(_ at: Int) -> MarkdownSpan { MarkdownSpan(kind: .escape, content: r(at + 1, 1), markers: [r(at, 1)]) }
+        XCTAssertEqual(scan(##"\*not italic\*"##), [esc(0), esc(12)])
+        XCTAssertEqual(scan(##"\# not a heading"##), [esc(0)])
+        XCTAssertEqual(scan(##"\> not a quote"##), [esc(0)])
+        XCTAssertEqual(scan(##"\***"##).map(\.kind), [.escape]) // not a scene break; `**` never closes
+        XCTAssertEqual(scan(##"snake\_case"##), [esc(5)])
+        // An escaped backslash is literal, so the `*` after it still opens.
+        XCTAssertEqual(scan(##"\\*a*"##), [esc(0), MarkdownSpan(kind: .italic, content: r(3, 1), markers: [r(2, 1), r(4, 1)])])
+        // An escaped delimiter inside emphasis is content, not a closer.
+        XCTAssertEqual(scan(##"*a\*b*"##), [esc(2), MarkdownSpan(kind: .italic, content: r(1, 4), markers: [r(0, 1), r(5, 1)])])
+        XCTAssertEqual(scan(##"***a\*b***"##).map(\.kind), [.escape, .boldItalic])
+        // Only the five escapable characters.
+        XCTAssertEqual(scan(##"a\b \n"##), [])
+        XCTAssertEqual(scan(##"## A \# b"##).map(\.kind), [.heading(2), .escape])
     }
 }

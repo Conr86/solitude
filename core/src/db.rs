@@ -127,6 +127,15 @@ pub fn insert_doc(conn: &Connection, id: &str, workspace_id: &str, kind: DocKind
     Ok(())
 }
 
+/// A workspace's content docs, oldest first.
+pub fn content_docs(conn: &Connection, workspace_id: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM docs WHERE workspace_id = ?1 AND kind = 'content' ORDER BY created_at, id",
+    )?;
+    let ids = stmt.query_map([workspace_id], |r| r.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
 /// The workspace a doc of this kind belongs to, or `None` if there's no such doc.
 pub fn doc_workspace(conn: &Connection, id: &str, kind: DocKind) -> Result<Option<String>> {
     Ok(conn

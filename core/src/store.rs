@@ -100,6 +100,18 @@ impl Store {
         )))
     }
 
+    /// The IDs of a workspace's content documents, oldest first.
+    pub async fn documents(&self, workspace_id: String) -> Result<Vec<String>> {
+        let workspace_id = parse_id(workspace_id)?;
+        worker::run(&self.tx, move |w| {
+            if !db::workspace_exists(&w.conn, &workspace_id)? {
+                return Err(CoreError::NotFound { id: workspace_id });
+            }
+            db::content_docs(&w.conn, &workspace_id)
+        })
+        .await
+    }
+
     /// Opens a content document, or returns it if it's already open.
     pub async fn open_document(&self, id: String) -> Result<Arc<Document>> {
         let id = parse_id(id)?;
@@ -164,6 +176,7 @@ fn parse_id(id: String) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::TextEdit;
     use crate::worker::{COMPACT_AFTER, SAVE_DELAY};
     use pollster::block_on;
     use std::path::Path;
@@ -346,6 +359,59 @@ mod tests {
             )),
             Err(CoreError::Storage { .. })
         ));
+    }
+
+    #[test]
+    fn lists_a_workspaces_documents() {
+        let (_dir, _path, store, ws) = setup();
+        assert!(block_on(store.documents(ws.id.clone())).unwrap().is_empty());
+        let a = block_on(store.create_document(ws.id.clone())).unwrap();
+        let b = block_on(store.create_document(ws.id.clone())).unwrap();
+        assert_eq!(
+            block_on(store.documents(ws.id)).unwrap(),
+            vec![a.id(), b.id()]
+        );
+        assert!(matches!(
+            block_on(store.documents(Uuid::now_v7().to_string())),
+            Err(CoreError::NotFound { .. })
+        ));
+    }
+
+    /// Records what a listener hears.
+    #[derive(Default)]
+    struct Recorder(Mutex<Vec<TextEdit>>);
+    impl crate::TextListener for Recorder {
+        fn text_changed(&self, edits: Vec<TextEdit>) {
+            self.0.lock().unwrap().extend(edits);
+        }
+    }
+
+    #[test]
+    fn listeners_hear_other_handles_edits_in_utf16() {
+        let (_dir, _path, store, ws) = setup();
+        let a = block_on(store.create_document(ws.id)).unwrap();
+        a.splice(0, 0, "🌊 waves".into()).unwrap();
+        let b = block_on(store.open_document(a.id())).unwrap();
+        let (heard_a, heard_b) = (Arc::new(Recorder::default()), Arc::new(Recorder::default()));
+        a.set_listener(Some(heard_a.clone()));
+        b.set_listener(Some(heard_b.clone()));
+
+        a.splice(3, 5, "tide".into()).unwrap(); // after the 2-unit emoji and a space
+        b.splice(0, 2, "🌙".into()).unwrap();
+        assert_eq!(a.text(), "🌙 tide");
+
+        let edit = |start, delete_len, insert: &str| TextEdit {
+            start,
+            delete_len,
+            insert: insert.into(),
+        };
+        // Each handle hears only the other's edit, synchronously.
+        assert_eq!(*heard_b.0.lock().unwrap(), vec![edit(3, 5, "tide")]);
+        assert_eq!(*heard_a.0.lock().unwrap(), vec![edit(0, 2, "🌙")]);
+
+        b.set_listener(None);
+        a.splice(0, 0, "x".into()).unwrap();
+        assert_eq!(heard_b.0.lock().unwrap().len(), 1);
     }
 
     #[test]

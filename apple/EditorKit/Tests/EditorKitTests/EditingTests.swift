@@ -2,16 +2,35 @@ import AppKit
 import XCTest
 @testable import EditorKit
 
+/// Stands in for the core's document: a string kept in step by the editor's reports.
+@MainActor
+final class FakeBacking: EditorBacking {
+    let text: NSMutableString
+    var reports = 0
+
+    init(_ text: String) { self.text = NSMutableString(string: text) }
+
+    func replaceCharacters(in range: NSRange, with string: String) {
+        text.replaceCharacters(in: range, with: string)
+        reports += 1
+    }
+}
+
 /// Drives the text view the way a user would (typing, deleting, pasting, undo,
 /// IME composition) and checks that incremental restyling always ends up where
-/// a from-scratch styling of the same text and selection would.
+/// a from-scratch styling of the same text and selection would, and that the
+/// backing always holds the same text as the view.
+@MainActor
 final class EditingTests: XCTestCase {
     private var window: NSWindow!
     private var editor: EditorController!
+    private var backing: FakeBacking!
     private var tv: EditorTextView { editor.textView }
 
     private func open(_ text: String) {
         editor = EditorController(text: text)
+        backing = FakeBacking(text)
+        editor.backing = backing
         tv.isRichText = false
         tv.allowsUndo = true
         tv.isAutomaticQuoteSubstitutionEnabled = false
@@ -23,9 +42,10 @@ final class EditingTests: XCTestCase {
         tv.undoManager?.groupsByEvent = false
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         window = nil
         editor = nil
+        backing = nil
     }
 
     // MARK: - Actions (each is its own undo group)
@@ -62,6 +82,7 @@ final class EditingTests: XCTestCase {
 
     /// Compares every character's styling with a fresh controller's.
     private func assertConsistent(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(backing.text as String, tv.string, "\(what): backing out of step", file: file, line: line)
         let fresh = EditorController(text: tv.string)
         fresh.textView.setSelectedRange(tv.selectedRange())
         let a = tv.textStorage!, b = fresh.textView.textStorage!
@@ -194,5 +215,68 @@ final class EditingTests: XCTestCase {
         let perKey = Date().timeIntervalSince(start) / 44
         XCTAssertLessThan(perKey, 0.008, "per-keystroke cost \(perKey * 1000)ms")
         assertConsistent("typed at end")
+    }
+
+    // MARK: - Line endings
+
+    func testPasteAndLineBreaksStoreOnlyNewlines() {
+        open("Start.\n")
+        caret(after: "Start.")
+        paste("\r\nWindows\r\nlines\rold Mac\u{2028}separator\u{2029}end")
+        XCTAssertEqual(tv.string, "Start.\nWindows\nlines\nold Mac\nseparator\nend\n")
+        assertConsistent("pasted mixed line endings")
+        undoable { tv.insertLineBreak(nil) }
+        XCTAssertEqual(tv.string, "Start.\nWindows\nlines\nold Mac\nseparator\nend\n\n")
+        assertConsistent("inserted line break")
+        tv.undoManager!.undo()
+        tv.undoManager!.undo()
+        XCTAssertEqual(tv.string, "Start.\n")
+        assertConsistent("undid paste")
+    }
+
+    func testNormalizingLineEndings() {
+        XCTAssertEqual(normalizingLineEndings("a\r\nb\rc\nd\u{2028}e\u{2029}f\r\r\n"), "a\nb\nc\nd\ne\nf\n\n")
+        XCTAssertEqual(normalizingLineEndings("🌊\r\n"), "🌊\n")
+    }
+
+    // MARK: - Changes from outside
+
+    /// Applies edits the way the app does when another window changes the document.
+    private func external(_ edits: [TextEdit]) {
+        for e in edits { backing.text.replaceCharacters(in: e.range, with: e.replacement) }
+        let reports = backing.reports
+        editor.apply(edits)
+        XCTAssertEqual(backing.reports, reports, "external edits must not be echoed back")
+    }
+
+    func testExternalEditsKeepTheSelectionInPlace() {
+        open("One *two* three.\n\nFour **five** six.\n")
+        let five = (tv.string as NSString).range(of: "five")
+        tv.setSelectedRange(five)
+        external([
+            TextEdit(range: NSRange(location: 0, length: 3), replacement: "🌊 Uno"), // before: shifts
+            TextEdit(range: NSRange(location: 22, length: 0), replacement: " and more"), // after "Four" … still before
+        ])
+        XCTAssertEqual((tv.string as NSString).substring(with: tv.selectedRange()), "five")
+        assertConsistent("edits before the selection")
+
+        let sel = tv.selectedRange()
+        external([TextEdit(range: NSRange(location: NSMaxRange(sel) + 2, length: 3), replacement: "")])
+        XCTAssertEqual(tv.selectedRange(), sel)
+        assertConsistent("edit after the selection")
+
+        external([TextEdit(range: NSRange(location: sel.location - 1, length: 3), replacement: "*X")])
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: sel.location - 1, length: sel.length))
+        assertConsistent("edit overlapping the selection")
+        XCTAssertFalse(tv.undoManager!.canUndo)
+    }
+
+    func testTypingAfterExternalEditsStaysInStep() {
+        open("Alpha.\n\nBeta.\n")
+        caret(after: "Beta")
+        external([TextEdit(range: NSRange(location: 0, length: 0), replacement: "# Title\n\n")])
+        type(" *gamma*")
+        XCTAssertEqual(tv.string, "# Title\n\nAlpha.\n\nBeta *gamma*.\n")
+        assertConsistent("typed after external edit")
     }
 }

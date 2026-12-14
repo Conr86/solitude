@@ -6,8 +6,9 @@ A focused writing app for long-form work. Swift UI over a Rust core, with conten
 
 - `core/`: the Rust core (`solitude-core`), exposed to Swift with UniFFI.
 - `uniffi-bindgen/`: the bindings generator, pinned to the same UniFFI version as the core.
-- `apple/SolitudeCore/`: Swift package that wraps the core (xcframework + generated bindings).
-- `spike/editor/`: Milestone 0 editor spike. Its `EditorKit` moves into the app in Milestone 3.
+- `apple/SolitudeCore/`: Swift package that wraps the core (xcframework + generated bindings), for `swift test` of the bridge.
+- `apple/EditorKit/`: the editor (hidden-Markdown `NSTextView`). Doesn't know about the core.
+- `apple/Solitude/`: the macOS app. `apple/project.yml` generates its Xcode project.
 - `docs/MARKDOWN.md`: the Markdown dialect Solitude stores, displays, imports and exports.
 
 ## Building
@@ -22,8 +23,16 @@ cargo test                                  # Rust tests
 scripts/check.sh                            # everything CI runs: fmt, clippy, all tests
 ```
 
-The script writes `apple/SolitudeCore/SolitudeCoreFFI.xcframework` and `apple/SolitudeCore/Sources/SolitudeCore/SolitudeCore.swift`. Both are generated, so they're not checked in; run the script after cloning and whenever the core changes.
+The script writes `apple/SolitudeCore/SolitudeCoreFFI.xcframework`, `apple/SolitudeCore/Sources/SolitudeCore/SolitudeCore.swift` and `target/swift-out/`. All are generated, so they're not checked in.
 
-> **Unverified, and probably wrong for a package dependency.** Xcode builds package dependencies before the app target's own script phases, so this needs an Aggregate target or a scheme pre-action instead. It gets fixed when the app target is created in Milestone 3 (see PLAN.md).
+### The app
 
-In an Xcode app target, add a Run Script build phase before Compile Sources that runs `"$SRCROOT/<path to>/scripts/build-core.sh"` with no flags. It picks up `CONFIGURATION` and `ARCHS` from Xcode, so Debug builds the current architecture and Release builds what the target asks for. Turn off "Based on dependency analysis" so cargo decides what to rebuild.
+Needs XcodeGen (`brew install xcodegen`). The `.xcodeproj` is generated, not checked in:
+
+```sh
+cd apple && xcodegen && open Solitude.xcodeproj   # then ⌘R
+```
+
+Run `xcodegen` again after adding or removing files. You don't need to run `build-core.sh` first: the project's `SolitudeCore` framework target runs it as its first build phase, so the Rust core and bindings are always rebuilt before anything compiles against them. (A SwiftPM dependency can't do this, because Xcode builds packages before any script phase. So the app compiles the generated bindings itself and doesn't use the `SolitudeCore` package.)
+
+The app keeps everything in `~/Library/Application Support/Solitude/solitude.db`. Set `SOLITUDE_STORE=/some/other.db` in the scheme's environment to try things without touching your writing.

@@ -6,7 +6,7 @@ mod error;
 mod store;
 mod worker;
 
-pub use doc::Document;
+pub use doc::{Document, TextEdit, TextListener};
 pub use error::CoreError;
 pub use store::{Store, Workspace};
 

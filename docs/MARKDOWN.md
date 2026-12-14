@@ -6,7 +6,7 @@ The design goal: a **line-oriented subset of CommonMark**. The editor can style 
 
 ## Stored text
 
-- Line endings are `\n` only. Import and paste convert `\r\n`, `\r`, U+2028 and U+2029 to `\n`.
+- Line endings are `\n` only. Import and paste convert `\r\n`, `\r`, U+2028 and U+2029 to `\n`. In the editor, so does every other way text gets in (drop, services, ⌃↩).
 - All positions, in the editor and across the Swift/Rust bridge, are **UTF-16 code unit** offsets.
 - Typographic characters (curly quotes, em dashes, ellipses) are stored as typed. There is no SmartyPants-style conversion on export.
 
@@ -44,7 +44,7 @@ Rules:
 3. `_` never opens or closes inside a word: `snake_case_words` stay plain. `*` may: `un*frigging*believable` is italic.
 4. Bold and italic nest inside each other (`**bold *italic* bold**`, `*italic **bold** italic*`). Bold italic (`***`) does not contain further emphasis.
 5. A run that is never closed is literal text, shown as typed.
-6. A backslash before `*`, `_`, `#`, `>` or `\` makes that character literal, and the backslash is a hidden marker. *(Not yet implemented in `MarkdownScanner`: Milestone 3.)*
+6. A backslash before `*`, `_`, `#`, `>` or `\` makes that character literal, and the backslash is a hidden marker.
 
 This is deliberately simpler than CommonMark's delimiter rules. Every document is still valid CommonMark, and for the text writers actually type it renders the same way. Known differences are edge cases like `**a*b**`, which this dialect leaves plain.
 

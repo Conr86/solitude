@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Builds the Rust core and packages it for Swift:
-#   apple/SolitudeCore/SolitudeCoreFFI.xcframework        static library + C header
+#   apple/SolitudeCore/SolitudeCoreFFI.xcframework        static library + C header (for SwiftPM)
 #   apple/SolitudeCore/Sources/SolitudeCore/SolitudeCore.swift  generated bindings
+#   target/swift-out/{lib,include}                        the same library and header at
+#                                                         fixed paths (for the Xcode project)
 #
 # Usage: scripts/build-core.sh [--release] [--universal]
 #   --release    optimised build (default: debug)
 #   --universal  arm64 + x86_64 (default: this Mac's architecture)
 #
-# From an Xcode "Run Script" build phase, call it with no flags: it reads
-# CONFIGURATION and ARCHS from Xcode's environment instead.
+# The Xcode project's SolitudeCore target runs it as its first build phase,
+# with no flags: it reads CONFIGURATION and ARCHS from Xcode's environment.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,8 +38,10 @@ done
 cargo_flags=(-p solitude-core)
 [[ $profile == release ]] && cargo_flags+=(--release)
 
-# Xcode exports SDKROOT, which confuses cargo's host builds (build scripts, proc macros).
-unset SDKROOT
+# Host (build scripts, proc macros) and target are both macOS, so both build
+# against the macOS SDK. Xcode puts its toolchain's clang first on PATH, which
+# needs SDKROOT to find the system headers; outside Xcode, xcrun finds it.
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 # The deployment target comes from the package's platforms, so there's one place to change it.
 macos_major="$(sed -n 's/.*\.macOS(\.v\([0-9]*\)).*/\1/p' "$PKG/Package.swift")"
 [[ -n $macos_major ]] || { echo "error: no .macOS(.vN) platform in $PKG/Package.swift" >&2; exit 1; }
@@ -82,6 +86,15 @@ if ! diff -rq "$WORK/$FFI_MODULE.xcframework" "$XCF" >/dev/null 2>&1; then
   rm -rf "$XCF"
   cp -R "$WORK/$FFI_MODULE.xcframework" "$XCF"
 fi
+
+# Fixed paths for the Xcode project, which can't know the xcframework's slice name.
+# Copied only when changed, so Xcode doesn't relink or recompile needlessly.
+OUT="$ROOT/target/swift-out"
+mkdir -p "$OUT/lib" "$OUT/include/$FFI_MODULE"
+copy_if_changed() { cmp -s "$1" "$2" || cp "$1" "$2"; }
+copy_if_changed "$WORK/lib$LIB.a" "$OUT/lib/lib$LIB.a"
+copy_if_changed "$WORK/headers/$FFI_MODULE/$FFI_MODULE.h" "$OUT/include/$FFI_MODULE/$FFI_MODULE.h"
+copy_if_changed "$WORK/headers/$FFI_MODULE/module.modulemap" "$OUT/include/$FFI_MODULE/module.modulemap"
 
 # Only touch the Swift file when it changes, so Swift doesn't recompile needlessly.
 swift_out="$PKG/Sources/SolitudeCore/SolitudeCore.swift"

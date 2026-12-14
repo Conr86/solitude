@@ -1,4 +1,4 @@
-public let sampleText = """
+let sampleText = """
 # Chapter One
 
 ## The Lighthouse

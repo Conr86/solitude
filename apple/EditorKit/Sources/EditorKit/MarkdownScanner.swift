@@ -10,6 +10,8 @@ public struct MarkdownSpan: Equatable {
         case bold
         case italic
         case boldItalic
+        /// A backslash escape: `content` is the literal character, the marker is the backslash.
+        case escape
     }
 
     public var kind: Kind
@@ -26,8 +28,8 @@ public struct MarkdownSpan: Equatable {
 }
 
 /// Scans one line of Solitude Markdown (docs/MARKDOWN.md) into spans.
-/// Not yet implemented from the spec: backslash escapes (Milestone 3).
 public enum MarkdownScanner {
+    private static let backslash = UInt16(UInt8(ascii: "\\"))
     private static let star = UInt16(UInt8(ascii: "*"))
     private static let underscore = UInt16(UInt8(ascii: "_"))
     private static let hash = UInt16(UInt8(ascii: "#"))
@@ -71,7 +73,22 @@ public enum MarkdownScanner {
             inlineStart = markerLen
         }
 
-        scanInline(c, inlineStart, c.count, base: base, into: &spans)
+        // Escapes first: an escaped character can't be a delimiter.
+        var escaped = [Bool](repeating: false, count: c.count)
+        var i = inlineStart
+        while i < c.count {
+            if c[i] == backslash, i + 1 < c.count, isEscapable(c[i + 1]) {
+                escaped[i] = true
+                escaped[i + 1] = true
+                spans.append(MarkdownSpan(kind: .escape, content: NSRange(location: base + i + 1, length: 1),
+                                          markers: [NSRange(location: base + i, length: 1)]))
+                i += 2
+            } else {
+                i += 1
+            }
+        }
+
+        scanInline(c, escaped, inlineStart, c.count, base: base, into: &spans)
         return spans
     }
 
@@ -99,6 +116,10 @@ public enum MarkdownScanner {
         return count >= 3
     }
 
+    private static func isEscapable(_ ch: UInt16) -> Bool {
+        ch == star || ch == underscore || ch == hash || ch == greater || ch == backslash
+    }
+
     private static func isSpace(_ ch: UInt16) -> Bool {
         ch == space || ch == tab || ch == 0x0A || ch == 0x0D
     }
@@ -108,21 +129,21 @@ public enum MarkdownScanner {
         return CharacterSet.alphanumerics.contains(scalar)
     }
 
-    private static func scanInline(_ c: [UInt16], _ lo: Int, _ hi: Int, base: Int, into spans: inout [MarkdownSpan]) {
+    private static func scanInline(_ c: [UInt16], _ escaped: [Bool], _ lo: Int, _ hi: Int,
+                                   base: Int, into spans: inout [MarkdownSpan]) {
         var i = lo
         while i < hi {
             let ch = c[i]
-            guard ch == star || ch == underscore else { i += 1; continue }
+            guard ch == star || ch == underscore, !escaped[i] else { i += 1; continue }
 
-            var n = 0
-            while i + n < hi, c[i + n] == ch { n += 1 }
+            let n = run(c, escaped, of: ch, at: i, hi)
             let after = i + n
 
             // Opening delimiter: 1-3 long, followed by non-space; `_` must not be intraword.
             let leftFlanking = after < hi && !isSpace(c[after])
             let intraword = ch == underscore && i > lo && isWordChar(c[i - 1])
             guard n <= 3, leftFlanking, !intraword,
-                  let j = findClose(c, ch, n, from: after, hi) else {
+                  let j = findClose(c, escaped, ch, n, from: after, hi) else {
                 i = after
                 continue
             }
@@ -133,18 +154,25 @@ public enum MarkdownScanner {
                 content: NSRange(location: base + after, length: j - after),
                 markers: [NSRange(location: base + i, length: n), NSRange(location: base + j, length: n)]
             ))
-            if n < 3 { scanInline(c, after, j, base: base, into: &spans) }
+            if n < 3 { scanInline(c, escaped, after, j, base: base, into: &spans) }
             i = j + n
         }
     }
 
+    /// Length of the run of unescaped `ch` starting at `i`.
+    private static func run(_ c: [UInt16], _ escaped: [Bool], of ch: UInt16, at i: Int, _ hi: Int) -> Int {
+        var n = 0
+        while i + n < hi, c[i + n] == ch, !escaped[i + n] { n += 1 }
+        return n
+    }
+
     /// Finds a closing run of exactly `len` `ch` characters after non-empty content.
-    private static func findClose(_ c: [UInt16], _ ch: UInt16, _ len: Int, from: Int, _ hi: Int) -> Int? {
+    private static func findClose(_ c: [UInt16], _ escaped: [Bool], _ ch: UInt16, _ len: Int,
+                                  from: Int, _ hi: Int) -> Int? {
         var k = from + 1
         while k < hi {
-            guard c[k] == ch else { k += 1; continue }
-            var m = 0
-            while k + m < hi, c[k + m] == ch { m += 1 }
+            guard c[k] == ch, !escaped[k] else { k += 1; continue }
+            let m = run(c, escaped, of: ch, at: k, hi)
             let rightFlanking = !isSpace(c[k - 1])
             let intraword = ch == underscore && k + m < hi && isWordChar(c[k + m])
             if m == len, rightFlanking, !intraword { return k }

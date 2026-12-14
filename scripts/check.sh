@@ -25,7 +25,12 @@ scripts/build-core.sh
 step "swift test: SolitudeCore (bridge)"
 (cd apple/SolitudeCore && swift test)
 
-step "swift test: editor spike"
-(cd spike/editor && swift test)
+step "swift test: EditorKit"
+(cd apple/EditorKit && swift test)
+
+step "xcodebuild test: app (editor on Loro-backed documents)"
+command -v xcodegen >/dev/null || { echo "error: xcodegen not found; brew install xcodegen" >&2; exit 1; }
+(cd apple && xcodegen --quiet && xcodebuild -project Solitude.xcodeproj -scheme Solitude \
+  -destination 'platform=macOS' -quiet test)
 
 printf '\nAll checks passed.\n'

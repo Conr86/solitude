@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import EditorKit
 
+@MainActor
 final class WrapStabilityTests: XCTestCase {
     /// Revealing a paragraph's markers must not change where its lines break.
     /// Only guaranteed when the right margin has room for the markers; in a very

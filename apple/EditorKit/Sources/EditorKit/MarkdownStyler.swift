@@ -8,6 +8,7 @@ public extension NSAttributedString.Key {
 }
 
 /// Applies fonts/colours for a paragraph's spans and hides or reveals its markers.
+@MainActor
 public final class MarkdownStyler {
     public var bodySize: CGFloat = 18
 
@@ -82,6 +83,8 @@ public final class MarkdownStyler {
                 applyTraits(ts, span.content, .italic)
             case .boldItalic:
                 applyTraits(ts, span.content, [.bold, .italic])
+            case .escape:
+                break
             }
 
             for marker in span.markers {

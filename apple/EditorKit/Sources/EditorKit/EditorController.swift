@@ -1,18 +1,41 @@
 import AppKit
 
+/// Where the editor's text is kept. The editor reports each change to its text
+/// as it happens, in UTF-16 positions, like `NSTextStorage.replaceCharacters(in:with:)`.
+@MainActor
+public protocol EditorBacking: AnyObject {
+    func replaceCharacters(in range: NSRange, with string: String)
+}
+
+/// A change to the text that didn't come from the editor. A list of edits
+/// applies in order, each to the text the previous one left.
+public struct TextEdit: Equatable, Sendable {
+    public var range: NSRange
+    public var replacement: String
+
+    public init(range: NSRange, replacement: String) {
+        self.range = range
+        self.replacement = replacement
+    }
+}
+
 /// Owns the TextKit 1 stack and keeps styling in step with edits and selection.
 ///
 /// Model: every paragraph is styled with its markers hidden, except the
 /// paragraph(s) touched by the selection, which are "revealed". After each
 /// edit or selection change we restyle only the paragraphs that were edited,
 /// the previously revealed paragraph, and the newly revealed one.
-public final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegate, NSLayoutManagerDelegate {
+@MainActor
+public final class EditorController: NSObject {
     public let textView: EditorTextView
     public let styler = MarkdownStyler()
+    /// Told about every change the user makes. Changes made by `apply(_:)` aren't echoed back.
+    public weak var backing: (any EditorBacking)?
 
     private var revealed: NSRange?
     private var pending: [NSRange] = []
     private var isStyling = false
+    private var isApplyingExternal = false
 
     private var textStorage: NSTextStorage { textView.textStorage! }
     private var layoutManager: NSLayoutManager { textView.layoutManager! }
@@ -42,18 +65,48 @@ public final class EditorController: NSObject, NSTextViewDelegate, NSTextStorage
         isStyling = false
     }
 
-    // MARK: - Edits and selection
+    // MARK: - Changes from outside
 
-    public func textStorage(_ ts: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions,
-                            range edited: NSRange, changeInLength delta: Int) {
-        guard mask.contains(.editedCharacters), !isStyling else { return }
-        revealed = revealed.map { adjust($0, edited: edited, delta: delta, length: ts.length) }
-        pending = pending.map { adjust($0, edited: edited, delta: delta, length: ts.length) }
-        pending.append(edited)
+    /// Applies changes made elsewhere (another window on the same document,
+    /// later sync). The selection keeps its place in the text around it, and
+    /// undo history is cleared, since its positions no longer line up.
+    public func apply(_ edits: [TextEdit]) {
+        guard !edits.isEmpty else { return }
+        // Finish any IME composition first: its marked range can't survive the edit.
+        if textView.hasMarkedText() { textView.unmarkText() }
+
+        var selection = textView.selectedRanges.map(\.rangeValue)
+        isApplyingExternal = true
+        textStorage.beginEditing()
+        for edit in edits {
+            guard NSMaxRange(edit.range) <= textStorage.length else {
+                assertionFailure("edit \(edit.range) is outside the text (\(textStorage.length))")
+                break
+            }
+            textStorage.replaceCharacters(in: edit.range, with: edit.replacement)
+            selection = selection.map { Self.transform($0, by: edit) }
+        }
+        textStorage.endEditing()
+        isApplyingExternal = false
+
+        textView.undoManager?.removeAllActions()
+        textView.selectedRanges = selection.map { NSValue(range: $0) }
+        refresh()
     }
 
-    public func textDidChange(_ notification: Notification) { refresh() }
-    public func textViewDidChangeSelection(_ notification: Notification) { refresh() }
+    /// Where a selection ends up after an edit: it moves with the text around
+    /// it, and collapses to the edit's start if its text was replaced.
+    static func transform(_ r: NSRange, by edit: TextEdit) -> NSRange {
+        func move(_ p: Int) -> Int {
+            if p <= edit.range.location { return p }
+            if p >= NSMaxRange(edit.range) { return p + edit.replacement.utf16.count - edit.range.length }
+            return edit.range.location
+        }
+        let start = move(r.location)
+        return NSRange(location: start, length: max(0, move(NSMaxRange(r)) - start))
+    }
+
+    // MARK: - Restyling
 
     private func refresh() {
         // Never restyle mid-composition: it would clobber the IME's marked-text attributes.
@@ -98,8 +151,61 @@ public final class EditorController: NSObject, NSTextViewDelegate, NSTextStorage
         } while loc < NSMaxRange(span)
     }
 
-    // MARK: - Hiding
+    // MARK: - Range helpers
 
+    private func clamp(_ r: NSRange, _ length: Int) -> NSRange {
+        let loc = min(max(r.location, 0), length)
+        return NSRange(location: loc, length: min(r.length, length - loc))
+    }
+
+    /// Moves a pre-edit range into post-edit coordinates, growing it if the edit
+    /// overlaps or touches it. `edited` and `delta` are as `NSTextStorage` reports
+    /// them: the edited range after the edit, and the change in length.
+    static func adjust(_ r: NSRange, edited: NSRange, delta: Int, length: Int) -> NSRange {
+        let preEditEnd = NSMaxRange(edited) - delta
+        var loc = r.location
+        var end = NSMaxRange(r)
+        if end < edited.location {
+            // entirely before the edit
+        } else if loc > preEditEnd {
+            loc += delta
+            end += delta
+        } else {
+            loc = min(loc, edited.location)
+            end = max(end + delta, NSMaxRange(edited))
+        }
+        loc = min(max(loc, 0), length)
+        end = min(max(end, loc), length)
+        return NSRange(location: loc, length: end - loc)
+    }
+}
+
+// MARK: - Edits and selection
+
+extension EditorController: NSTextViewDelegate {
+    public func textDidChange(_ notification: Notification) { refresh() }
+    public func textViewDidChangeSelection(_ notification: Notification) { refresh() }
+}
+
+extension EditorController: @MainActor NSTextStorageDelegate {
+    public func textStorage(_ ts: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions,
+                            range edited: NSRange, changeInLength delta: Int) {
+        guard mask.contains(.editedCharacters), !isStyling else { return }
+        if !isApplyingExternal {
+            // Everything outside `edited` is unchanged, so this one replacement
+            // covers all the edits in the batch.
+            let replaced = NSRange(location: edited.location, length: edited.length - delta)
+            backing?.replaceCharacters(in: replaced, with: ts.mutableString.substring(with: edited))
+        }
+        revealed = revealed.map { Self.adjust($0, edited: edited, delta: delta, length: ts.length) }
+        pending = pending.map { Self.adjust($0, edited: edited, delta: delta, length: ts.length) }
+        pending.append(edited)
+    }
+}
+
+// MARK: - Hiding
+
+extension EditorController: @MainActor NSLayoutManagerDelegate {
     public func layoutManager(_ lm: NSLayoutManager,
                               shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
                               properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
@@ -133,37 +239,12 @@ public final class EditorController: NSObject, NSTextViewDelegate, NSTextStorage
         }
         return action
     }
-
-    // MARK: - Range helpers
-
-    private func clamp(_ r: NSRange, _ length: Int) -> NSRange {
-        let loc = min(max(r.location, 0), length)
-        return NSRange(location: loc, length: min(r.length, length - loc))
-    }
-
-    /// Moves a pre-edit range into post-edit coordinates, growing it if the edit overlaps.
-    private func adjust(_ r: NSRange, edited: NSRange, delta: Int, length: Int) -> NSRange {
-        let preEditEnd = NSMaxRange(edited) - delta
-        var loc = r.location
-        var end = NSMaxRange(r)
-        if end < edited.location {
-            // entirely before the edit
-        } else if loc > preEditEnd {
-            loc += delta
-            end += delta
-        } else {
-            loc = min(loc, edited.location)
-            end = max(end + delta, NSMaxRange(edited))
-        }
-        loc = min(max(loc, 0), length)
-        end = min(max(end, loc), length)
-        return NSRange(location: loc, length: end - loc)
-    }
 }
 
 /// Text view that keeps a comfortable measure (line length) and centres it.
 /// The container extends past the column into the right margin (the overhang),
 /// giving revealed markers room without rewrapping.
+@MainActor
 public final class EditorTextView: NSTextView {
     public var measure: CGFloat = 680
 
@@ -183,4 +264,33 @@ public final class EditorTextView: NSTextView {
         }
         super.setFrameSize(newSize)
     }
+
+    /// Stored text uses `\n` only (docs/MARKDOWN.md). Every change the user
+    /// makes (typing, ⌃↩, paste, drop, services) asks this first, so text with
+    /// other line endings is turned away here and inserted again, normalised.
+    public override func shouldChangeText(inRanges ranges: [NSValue], replacementStrings strings: [String]?) -> Bool {
+        if let strings, strings.count == 1, ranges.count == 1 {
+            let normal = normalizingLineEndings(strings[0])
+            if normal != strings[0] {
+                insertText(normal, replacementRange: ranges[0].rangeValue)
+                return false
+            }
+        }
+        return super.shouldChangeText(inRanges: ranges, replacementStrings: strings)
+    }
+}
+
+/// `text` with `\r\n`, `\r`, U+2028 and U+2029 all turned into `\n`.
+public func normalizingLineEndings(_ text: String) -> String {
+    var out = String.UnicodeScalarView()
+    var afterCR = false
+    for scalar in text.unicodeScalars {
+        defer { afterCR = scalar == "\r" }
+        switch scalar {
+        case "\n" where afterCR: continue
+        case "\r", "\u{2028}", "\u{2029}": out.append("\n")
+        default: out.append(scalar)
+        }
+    }
+    return String(out)
 }
