@@ -249,3 +249,19 @@ pub async fn run<T: Send + 'static>(
     .map_err(|_| CoreError::Closed)?;
     result.await.map_err(|_| CoreError::Closed)?
 }
+
+/// Runs `f` on a thread of its own and waits for it, so reading and
+/// writing files outside the store never blocks the caller or the worker.
+pub async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    let (tx, rx) = oneshot::channel();
+    thread::Builder::new()
+        .name("solitude-files".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .map_err(|e| CoreError::Io {
+            path: String::new(),
+            message: format!("couldn't start a thread: {e}"),
+        })?;
+    rx.await.map_err(|_| CoreError::Closed)
+}

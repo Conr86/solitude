@@ -460,7 +460,7 @@ public final class EditorTextView: NSTextView {
 ///
 /// - Line endings become `\n`, always.
 /// - Text of two or more lines (a pasted passage, not a keystroke) follows the
-///   import rules: blank lines are dropped and trailing spaces and tabs are
+///   import rules: blank lines (a bare `>` is one, inside a quote) are dropped and trailing spaces and tabs are
 ///   stripped, since paragraph spacing comes from styling. A line break at
 ///   the start or end is kept, as one, so the paste still starts or ends a
 ///   paragraph.
@@ -469,7 +469,7 @@ public func normalizingInsertedText(_ text: String) -> String {
     let lines = normal.split(separator: "\n", omittingEmptySubsequences: false)
     let kept = lines.compactMap { line -> Substring? in
         let trimmed = line[..<(line.lastIndex { $0 != " " && $0 != "\t" }.map { line.index(after: $0) } ?? line.startIndex)]
-        return trimmed.isEmpty ? nil : trimmed
+        return trimmed.isEmpty || trimmed == ">" ? nil : trimmed
     }
     guard kept.count >= 2 else { return normal }
     return (normal.hasPrefix("\n") ? "\n" : "") + kept.joined(separator: "\n") + (normal.hasSuffix("\n") ? "\n" : "")

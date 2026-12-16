@@ -10,7 +10,6 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::thread;
 
 use loro::TreeID;
 use yaml_rust2::{Yaml, YamlLoader};
@@ -20,7 +19,7 @@ use crate::doc::content_snapshot;
 use crate::error::{CoreError, Result};
 use crate::store::new_id;
 use crate::tree::{NodeKind, WorkspaceTree};
-use crate::worker;
+use crate::worker::{self, off_thread};
 
 /// What's in a vault, for choosing how to import it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -147,22 +146,6 @@ impl WorkspaceTree {
         }
         Ok(id)
     }
-}
-
-/// Runs `f` on a thread of its own and waits for it, so disk reads never
-/// block the caller.
-async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    let (tx, rx) = oneshot::channel();
-    thread::Builder::new()
-        .name("solitude-import".into())
-        .spawn(move || {
-            let _ = tx.send(f());
-        })
-        .map_err(|e| CoreError::Io {
-            path: String::new(),
-            message: format!("couldn't start a thread: {e}"),
-        })?;
-    rx.await.map_err(|_| CoreError::Closed)
 }
 
 // MARK: Reading
@@ -336,11 +319,12 @@ fn normalize_line_endings(text: &str) -> String {
 }
 
 /// The import rules in docs/MARKDOWN.md: every non-blank line is one block,
-/// blank lines are dropped, and trailing spaces and tabs are stripped.
+/// blank lines (a bare `>` is one, inside a quote) are dropped, and trailing
+/// spaces and tabs are stripped.
 fn normalize_body(text: &str) -> String {
     text.lines()
         .map(|line| line.trim_end_matches([' ', '\t']))
-        .filter(|line| !line.is_empty())
+        .filter(|line| !matches!(*line, "" | ">"))
         .collect::<Vec<_>>()
         .join("\n")
 }

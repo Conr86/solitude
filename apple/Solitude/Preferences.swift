@@ -11,6 +11,7 @@ enum PreferenceKey {
     static let typewriter = "typewriterScrolling"
     static let focusParagraph = "focusParagraph"
     static let sessionGoal = "sessionGoal"
+    static let exportTitles = "exportTitles"
 }
 
 enum Theme: String, CaseIterable {

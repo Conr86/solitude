@@ -3,6 +3,7 @@
 mod db;
 mod doc;
 mod error;
+mod export;
 mod import;
 mod store;
 mod tree;
@@ -11,6 +12,7 @@ mod worker;
 
 pub use doc::{Document, TextEdit, TextListener};
 pub use error::CoreError;
+pub use export::ExportSummary;
 pub use import::{
     ImportPlan, ImportSummary, OutlineChoice, VaultFolder, VaultProject, VaultScan, scan_vault,
 };

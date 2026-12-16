@@ -108,9 +108,14 @@ pub fn content_snapshot(id: &str, text: &str) -> Result<Vec<u8>> {
         .map_err(|e| corrupt(e.to_string()))
 }
 
+/// A content doc's Markdown.
+pub fn text_of(loro: &LoroDoc) -> String {
+    loro.get_text(CONTENT).to_string()
+}
+
 /// How many words a content doc has.
 pub fn words_in(loro: &LoroDoc) -> u64 {
-    words::count(&loro.get_text(CONTENT).to_string())
+    words::count(&text_of(loro))
 }
 
 /// One change to a text, in UTF-16 code units: replace `delete_len` units at

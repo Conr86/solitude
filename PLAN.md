@@ -197,11 +197,15 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 - **Built:** the core tree with its rules (Rust tests and a bridge test), and the sidebar: create with ⌘N / ⇧⌘N / the + menu / the context menu, inline rename (Return), delete with confirmation (⌘⌫), drag and drop, manuscript and world items in the context menu. Out-of-manuscript nodes inside a project are dimmed. Expanded rows and the selection survive relaunch.
 - **Done:** dragging (reordering, moving between parents, refused drops), the world submenu and the dimming checked by hand in the app.
 
-### 5. Export & compile
+### 5. Export & compile ✅
 - Project → folder of `.md` files with frontmatter (id, kind, order, in_manuscript).
 - Manuscript → single compiled `.md`.
 - Both write standard CommonMark, following the export rules in [docs/MARKDOWN.md](docs/MARKDOWN.md).
 - (Later) pandoc for docx/ePub.
+- **Built:** File → Export Manuscript… (⇧⌘E) and Export Project as Files…, for the open or selected project; both are in the context menu too, where worlds and folders can also be exported as files. The formats are in [docs/MARKDOWN.md](docs/MARKDOWN.md#exported-files).
+  - Exporting files always makes a new folder, numbered if the name is taken, so it never overwrites an earlier export. A manuscript replaces the file chosen in the save panel only once the new one is complete.
+  - A document that can't be read is reported and left out of an export as files, but stops a manuscript export, since a gap in a book is easy to miss.
+  - Folders have no file of their own, so `order` runs across the whole export. A project's world link isn't exported.
 
 ### 6. Import from Obsidian + Longform
 - Read a vault into a workspace, following the import rules in [docs/MARKDOWN.md](docs/MARKDOWN.md) and the [example mapping](#example-an-obsidian-writing-vault-mapped):
@@ -260,5 +264,5 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 
 - Compaction policy: every 100 updates for now (Milestone 2). Revisit if snapshots of long chapters get slow to write.
 - How much Loro history to retain, and whether to offer "named versions" (e.g. "Draft 2").
-- Frontmatter format for export, and how faithfully it should round-trip on re-import.
+- Whether import should read exported frontmatter. Text round-trips, but importing an exported project makes a plain folder, in name order: the order, the manuscript flags and the project itself are lost.
 - Collaboration with other people: is it ever wanted, or is this single-user multi-device only?

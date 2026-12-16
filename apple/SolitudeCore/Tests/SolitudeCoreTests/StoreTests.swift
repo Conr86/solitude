@@ -108,3 +108,24 @@ private func withStorePath(_ body: (String) async throws -> Void) async throws {
         #expect(try await store.openDocument(id: landfall).text() == "The boat came in.\nWe walked up.")
     }
 }
+
+@Test func exportsCrossTheBridge() async throws {
+    try await withStorePath { path in
+        let out = URL(fileURLWithPath: path).deletingLastPathComponent()
+        let store = try await Store.open(path: path)
+        let ws = try await store.createWorkspace(name: "Writing")
+        let tree = try await store.openWorkspace(workspaceId: ws.id)
+        let project = try await tree.create(kind: .project, title: "Tide", parent: nil, index: .max)
+        _ = try await tree.create(kind: .document, title: "Landfall", parent: project, index: .max)
+        let doc = try await store.openDocument(id: try #require(tree.nodes().last?.docId))
+        try doc.splice(start: 0, deleteLen: 0, insert: "The boat came in.\nWe walked up.")
+
+        let files = try await tree.exportFiles(id: project, into: out.path)
+        #expect(files.documents == 1 && files.warnings.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: files.path + "/Landfall.md"))
+
+        let book = out.appendingPathComponent("Tide.md")
+        _ = try await tree.exportManuscript(project: project, path: book.path, titles: true)
+        #expect(try String(contentsOf: book, encoding: .utf8) == "# Landfall\n\nThe boat came in.\n\nWe walked up.\n")
+    }
+}

@@ -66,7 +66,32 @@ Export turns the line model into standard CommonMark. It is lossless in meaning:
 - Non-empty blocks are separated by exactly one blank line. Blank lines in the stored text are dropped.
 - Consecutive quote lines become one block quote of separate paragraphs (`> a\n>\n> b`).
 - A scene break is written as `***`, so a scene break after a paragraph can never be read as a setext heading.
-- Leading spaces and tabs on paragraph lines are removed, so they can't be read as indented code.
+- Leading spaces and tabs on paragraph lines are removed, so they can't be read as indented code. Trailing ones are removed from every line.
+- An empty quote line (`>`) is dropped, like a blank line.
+- Text that CommonMark would now take for a heading, quote or scene break, but this dialect doesn't, gets a backslash: `>> a` becomes `> \> a`, and `#` after leading spaces becomes `\#`.
+
+Importing an exported document gives back the same text, apart from what's dropped above.
+
+### Exported files
+
+A project, world or folder is exported as a folder of `.md` files, one per document, with its folders kept. Each file is named after its document (characters that aren't safe in file names become `-`, and repeated names are numbered) and starts with YAML frontmatter:
+
+| Key | Value |
+|---|---|
+| `id` | The document's ID |
+| `kind` | `document` |
+| `title` | Its title, exactly, since the file name may differ |
+| `order` | Its place among all the exported documents, counted from 1 down the whole tree, so sorting by it gives reading order even across folders |
+| `in_manuscript` | Whether it's part of the manuscript, taking the folders it's in into account |
+
+### Compiled manuscript
+
+A project's manuscript is exported as one file without frontmatter, its documents joined in order. There are two ways to show where one ends and the next begins:
+
+- **Titles as headings** (the default): each folder, and each document that doesn't start with a heading of its own, gets its title as a heading. The level is its depth in the project: `#` at the top, `##` inside a folder.
+- **No titles:** a scene break goes between two documents, unless there's already one there or the second starts with a heading. Empty documents are left out.
+
+The documents' own headings are never changed.
 
 ## Paste
 
@@ -77,7 +102,7 @@ Pasted (or dropped) text of two or more non-blank lines is a small import, so it
 Import keeps paragraphs as they looked in Obsidian, which shows a single newline as a line break (its default, with "Strict line breaks" off):
 
 - **Every non-blank line becomes one block.** Consecutive lines are never merged, so paragraphs written without a blank line between them stay separate.
-- Blank lines are removed. Paragraph spacing comes from styling.
+- Blank lines are removed, including a bare `>` between the paragraphs of a quote. Paragraph spacing comes from styling.
 - Trailing spaces and tabs are stripped from every line. This removes the invisible two-space "hard break" at the end of a line.
 - Line endings are normalised to `\n`. A missing final newline is fine.
 - YAML frontmatter is read as metadata, not content.

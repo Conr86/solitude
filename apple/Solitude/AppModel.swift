@@ -35,6 +35,8 @@ final class AppModel {
     var vaultImport: VaultImport?
     /// Set while a vault is being imported.
     private(set) var importing = false
+    /// Set while an export is being written.
+    var exporting = false
     /// What the last import made, for an alert.
     var importMessage: String?
 
@@ -335,10 +337,15 @@ final class AppModel {
         if let selection, outline.node(selection) == nil { select(nil) }
     }
 
-    private func fail(_ error: Error) {
-        errorMessage = if case CoreError.NotAllowed(let reason) = error {
+    func fail(_ error: Error) {
+        errorMessage = switch error {
+        case CoreError.NotAllowed(let reason):
             reason.prefix(1).uppercased() + reason.dropFirst() + "."
-        } else {
+        case CoreError.Unreadable(let title, let message):
+            "Couldn't read “\(title)”, so nothing was exported: \(message)"
+        case CoreError.Write(let path, let message):
+            "Couldn't write “\(path)”: \(message)"
+        default:
             "\(error)"
         }
     }

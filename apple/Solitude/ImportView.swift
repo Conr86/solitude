@@ -157,10 +157,15 @@ extension ImportSummary {
             .compactMap { $0 }
         var text = made.isEmpty ? "The vault had nothing to import." : "Imported " + ListFormatter.localizedString(byJoining: made) + "."
         if !warnings.isEmpty {
-            let shown = warnings.prefix(8)
-            text += "\n\n" + shown.joined(separator: "\n")
-            if warnings.count > shown.count { text += "\n…and \(warnings.count - shown.count) more." }
+            text += "\n\n" + shortList(warnings)
         }
         return text
     }
+}
+
+/// The first few warnings, one a line, short enough for an alert.
+func shortList(_ warnings: [String]) -> String {
+    let shown = warnings.prefix(8)
+    let more = warnings.count - shown.count
+    return shown.joined(separator: "\n") + (more > 0 ? "\n…and \(more) more." : "")
 }

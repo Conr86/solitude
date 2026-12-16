@@ -254,6 +254,7 @@ final class EditingTests: XCTestCase {
         XCTAssertEqual(normalizingInsertedText("a\r\n\r\nb"), "a\nb")
         XCTAssertEqual(normalizingInsertedText("\n\na  \n \t\nb\n\n"), "\na\nb\n")
         XCTAssertEqual(normalizingInsertedText("a\n\nb"), "a\nb")
+        XCTAssertEqual(normalizingInsertedText("> a\n>\n> b"), "> a\n> b")
         XCTAssertEqual(normalizingInsertedText("one line  "), "one line  ")
         XCTAssertEqual(normalizingInsertedText("line\n\n"), "line\n\n") // one line: only endings change
         XCTAssertEqual(normalizingInsertedText("\n"), "\n")

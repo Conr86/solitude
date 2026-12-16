@@ -31,6 +31,14 @@ pub enum CoreError {
     #[error("couldn't read {path}: {message}")]
     Io { path: String, message: String },
 
+    /// A document an export can't do without couldn't be read.
+    #[error("couldn't read “{title}”: {message}")]
+    Unreadable { title: String, message: String },
+
+    /// A file or folder outside the store couldn't be written, such as an export.
+    #[error("couldn't write {path}: {message}")]
+    Write { path: String, message: String },
+
     /// The store's background thread has stopped, so nothing can be saved.
     #[error("the store is closed")]
     Closed,

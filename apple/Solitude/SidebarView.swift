@@ -304,6 +304,14 @@ final class SidebarController: NSObject {
         model.setWorld(of: link.value.project, to: link.value.world)
     }
 
+    @objc private func exportManuscript(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { model.exportManuscript(of: id) }
+    }
+
+    @objc private func exportFiles(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { model.exportFiles(of: id) }
+    }
+
     @objc private func deleteFromMenu(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String, let item = items[id] { confirmDelete(item) }
     }
@@ -607,6 +615,20 @@ extension SidebarController: NSMenuDelegate {
             let item = NSMenuItem(title: "World", action: nil, keyEquivalent: "")
             item.submenu = worldMenu
             menu.addItem(item)
+        }
+
+        if clicked.node.kind != .document, !model.exporting {
+            menu.addItem(.separator())
+            if clicked.node.kind == .project, model.hasManuscript(id) {
+                let book = NSMenuItem(title: "Export Manuscript…", action: #selector(exportManuscript), keyEquivalent: "")
+                book.target = self
+                book.representedObject = id
+                menu.addItem(book)
+            }
+            let files = NSMenuItem(title: "Export as Files…", action: #selector(exportFiles), keyEquivalent: "")
+            files.target = self
+            files.representedObject = id
+            menu.addItem(files)
         }
 
         menu.addItem(.separator())

@@ -31,6 +31,8 @@ struct SolitudeApp: App {
             CommandGroup(replacing: .importExport) {
                 Button("Import Obsidian Vault…") { appDelegate.model.chooseVault() }
                     .disabled(appDelegate.model.tree == nil || appDelegate.model.importing)
+                Divider()
+                ExportButtons(model: appDelegate.model)
             }
             CommandGroup(after: .saveItem) {
                 Button("Back Up Now") { Task { await appDelegate.model.backups.backUp() } }
