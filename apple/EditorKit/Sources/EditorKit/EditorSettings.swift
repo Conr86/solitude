@@ -10,12 +10,17 @@ public struct EditorSettings: Equatable, Sendable {
     public var columnWidth: CGFloat
     /// Keeps the line being written halfway down the window.
     public var typewriter: Bool
+    /// Marks the paragraph holding the cursor with a rule in the margin, and
+    /// mutes the others.
+    public var focusParagraph: Bool
 
     public init(textSize: CGFloat = 18, lineHeight: CGFloat = 1.75,
-                columnWidth: CGFloat = 680, typewriter: Bool = false) {
+                columnWidth: CGFloat = 680, typewriter: Bool = false,
+                focusParagraph: Bool = true) {
         self.textSize = textSize
         self.lineHeight = lineHeight
         self.columnWidth = columnWidth
         self.typewriter = typewriter
+        self.focusParagraph = focusParagraph
     }
 }

@@ -61,6 +61,8 @@ public final class EditorController: NSObject {
 
         styler.bodySize = settings.textSize
         styler.lineHeight = settings.lineHeight
+        styler.focusParagraph = settings.focusParagraph
+        textView.showsFocusRule = settings.focusParagraph
         textView.measure = settings.columnWidth
         textView.typewriter = settings.typewriter
         textView.bodyLineHeight = settings.textSize * settings.lineHeight
@@ -122,9 +124,12 @@ public final class EditorController: NSObject {
     // MARK: - Settings
 
     private func settingsChanged(from old: EditorSettings) {
-        if settings.textSize != old.textSize || settings.lineHeight != old.lineHeight {
+        textView.showsFocusRule = settings.focusParagraph
+        if settings.textSize != old.textSize || settings.lineHeight != old.lineHeight
+            || settings.focusParagraph != old.focusParagraph {
             styler.bodySize = settings.textSize
             styler.lineHeight = settings.lineHeight
+            styler.focusParagraph = settings.focusParagraph
             textView.typingAttributes = styler.baseAttributes
             textView.placeholderAttributes = styler.placeholderAttributes
             pending = [NSRange(location: 0, length: textStorage.length)]
@@ -153,7 +158,6 @@ public final class EditorController: NSObject {
             ranges.append(active)
         }
         revealed = active
-        // Every edit can move the rule (a paragraph grew), so always redraw it.
         textView.focusRange = active
         guard !ranges.isEmpty else { return }
 
@@ -169,6 +173,10 @@ public final class EditorController: NSObject {
             layoutManager.invalidateGlyphs(forCharacterRange: para, changeInLength: 0, actualCharacterRange: nil)
             layoutManager.invalidateLayout(forCharacterRange: para, actualCharacterRange: nil)
         }
+        // Left alone, TextKit asks for a redraw only once it has laid the text
+        // out again. If the view draws before then, the old colours can stay.
+        // This also redraws the rule, which any edit can move.
+        textView.needsDisplay = true
     }
 
     private func styleParagraphs(in range: NSRange, active: NSRange?) {
@@ -291,9 +299,10 @@ public final class EditorTextView: NSTextView {
     var placeholderAttributes: [NSAttributedString.Key: Any] = [:]
 
     /// The paragraph(s) holding the cursor, marked by a rule in the left margin.
-    var focusRange: NSRange? {
-        didSet { setNeedsDisplay(ruleStrip) }
-    }
+    /// Whoever sets this redraws the view.
+    var focusRange: NSRange?
+    /// Whether the rule is drawn.
+    var showsFocusRule = true
 
     /// How far left of the text the rule sits.
     private let ruleOffset: CGFloat = 17
@@ -302,14 +311,9 @@ public final class EditorTextView: NSTextView {
         textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 0)
     }
 
-    /// The strip of margin the rule is drawn in.
-    private var ruleStrip: NSRect {
-        NSRect(x: textLeft - ruleOffset - 2, y: 0, width: 4, height: bounds.height)
-    }
-
     public override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard let rule = focusRuleRect(), rule.intersects(rect) else { return }
+        guard showsFocusRule, let rule = focusRuleRect(), rule.intersects(rect) else { return }
         EditorColors.focusRule.setFill()
         rule.fill()
     }

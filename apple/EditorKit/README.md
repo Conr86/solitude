@@ -15,7 +15,7 @@ To use it, run the app (see the top-level README). EditorKit doesn't know about 
 - `ColumnTextContainer` keeps line breaks the same when a paragraph is revealed. Each line with visible markers is widened by exactly the width of those markers, so they extend into the right margin instead of pushing words to the next line. `WrapStabilityTests` checks this at many window widths. Limitation: if the window is so narrow that the right margin is under about 40pt, a line with many markers can still wrap.
 - `EditorController` is the layout-manager delegate. It reports each character edit to its `backing`, and `apply(_:)` takes outside edits without echoing them, moving the selection with its text.
 - It also gives hidden characters null glyphs in `shouldGenerateGlyphs`, so they take no space. After each edit or selection change it restyles only the edited paragraphs, the paragraph that was revealed, and the one being revealed.
-- `EditorSettings` holds what the user can change (text size, line height, column width, typewriter scrolling). Setting `EditorController.settings` restyles the open text.
+- `EditorSettings` holds what the user can change (text size, line height, column width, typewriter scrolling, highlighting the current paragraph). Setting `EditorController.settings` restyles the open text.
 - Typewriter scrolling overrides `scrollRangeToVisible`, which AppKit calls after typing and caret movement but not after a click, so clicking never moves the text under the mouse. The space above and below the text grows to half the window's height, so the first and last lines can be centred too.
 
 ## Feel checklist

@@ -32,6 +32,10 @@ private struct WritingSettings: View {
                 Text("Typewriter scrolling")
                 Text("Keeps the line you're writing halfway down the window.")
             }
+            Toggle(isOn: editor.$focusParagraph) {
+                Text("Highlight the current paragraph")
+                Text("Marks the paragraph you're writing in the margin, and mutes the others.")
+            }
         }
     }
 }

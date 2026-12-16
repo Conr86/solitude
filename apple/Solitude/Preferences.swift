@@ -9,6 +9,7 @@ enum PreferenceKey {
     static let lineHeight = "lineHeight"
     static let columnWidth = "columnWidth"
     static let typewriter = "typewriterScrolling"
+    static let focusParagraph = "focusParagraph"
     static let sessionGoal = "sessionGoal"
 }
 
@@ -40,15 +41,18 @@ struct EditorPreferences: DynamicProperty {
     @AppStorage(PreferenceKey.lineHeight) var lineHeight = Double(defaults.lineHeight)
     @AppStorage(PreferenceKey.columnWidth) var columnWidth = Double(defaults.columnWidth)
     @AppStorage(PreferenceKey.typewriter) var typewriter = defaults.typewriter
+    @AppStorage(PreferenceKey.focusParagraph) var focusParagraph = defaults.focusParagraph
 
     var settings: EditorSettings {
         EditorSettings(textSize: textSize, lineHeight: lineHeight,
-                       columnWidth: columnWidth, typewriter: typewriter)
+                       columnWidth: columnWidth, typewriter: typewriter,
+                       focusParagraph: focusParagraph)
     }
 
     var isDefaultTypography: Bool {
         var settings = settings
         settings.typewriter = Self.defaults.typewriter
+        settings.focusParagraph = Self.defaults.focusParagraph
         return settings == Self.defaults
     }
 

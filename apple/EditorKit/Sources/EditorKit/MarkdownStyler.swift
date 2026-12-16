@@ -42,6 +42,8 @@ public final class MarkdownStyler {
     public var bodySize: CGFloat = 18
     /// Line height as a multiple of the font size.
     public var lineHeight: CGFloat = 1.75
+    /// Whether body text is muted away from the cursor. If not, it's all in full strength.
+    public var focusParagraph = true
 
     public init() {
         Self.registerFonts()
@@ -86,7 +88,7 @@ public final class MarkdownStyler {
     public var baseAttributes: [NSAttributedString.Key: Any] {
         [
             .font: serif(bodySize),
-            .foregroundColor: EditorColors.body,
+            .foregroundColor: focusParagraph ? EditorColors.body : EditorColors.focused,
             .paragraphStyle: baseParagraphStyle,
         ]
     }
@@ -137,7 +139,7 @@ public final class MarkdownStyler {
                 ps.firstLineHeadIndent = 28
                 ps.headIndent = 28
                 ts.addAttribute(.paragraphStyle, value: ps, range: pr)
-                if !revealed { ts.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: pr) }
+                if !(revealed && focusParagraph) { ts.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: pr) }
 
             case .sceneBreak:
                 ts.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: span.content)

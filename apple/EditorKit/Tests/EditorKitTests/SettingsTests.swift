@@ -109,6 +109,68 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(tv.visibleRect.contains(NSPoint(x: tv.bounds.midX, y: tv.bounds.maxY - 80)))
     }
 
+    private func color(at i: Int) -> NSColor? {
+        tv.textStorage?.attribute(.foregroundColor, at: i, effectiveRange: nil) as? NSColor
+    }
+
+    /// The areas of the editor that `body` asks to have redrawn. (`needsDisplay`
+    /// can read false just after it's set, so it can't be checked directly.)
+    private func redraws(during body: () -> Void) -> [NSRect] {
+        typealias Function = @convention(c) (AnyObject, Selector, NSRect) -> Void
+        let selector = #selector(NSView.setNeedsDisplay(_:) as (NSView) -> (NSRect) -> Void)
+        // Whichever class implements it; put back afterwards.
+        let method = class_getInstanceMethod(EditorTextView.self, selector)!
+        let original = method_getImplementation(method)
+        let call = unsafeBitCast(original, to: Function.self)
+        let view = tv
+        var rects: [NSRect] = []
+        let record: @convention(block) (AnyObject, NSRect) -> Void = { object, rect in
+            if object === view { rects.append(rect) }
+            call(object, selector, rect)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(record))
+        defer { method_setImplementation(method, original) }
+        body()
+        return rects
+    }
+
+    func testMovingTheFocusRedrawsTheTextStraightAway() {
+        open(chapter)
+        let third = (tv.string as NSString).range(of: "Paragraph 3")
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
+        let lm = tv.layoutManager!, container = tv.textContainer!
+        lm.ensureLayout(for: container)
+        let both = lm.boundingRect(forGlyphRange: NSRange(location: 0, length: NSMaxRange(third)), in: container)
+            .offsetBy(dx: tv.textContainerOrigin.x, dy: tv.textContainerOrigin.y)
+        // Asked for by the move itself, not by the layout that comes later.
+        let rects = redraws { tv.setSelectedRange(NSRange(location: third.location, length: 0)) }
+        XCTAssertTrue(rects.contains { $0.contains(both) }, "\(rects)")
+        XCTAssertEqual(color(at: 0), EditorColors.body)
+        XCTAssertEqual(color(at: third.location), EditorColors.focused)
+    }
+
+    func testTurningTheFocusedParagraphOffAndOn() {
+        open("First one.\nSecond one.\n> A quote")
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
+        XCTAssertEqual(color(at: 12), EditorColors.body)
+        editor.settings.focusParagraph = false
+        XCTAssertFalse(tv.showsFocusRule)
+        for location in [0, 12, 25] {
+            tv.setSelectedRange(NSRange(location: location, length: 0))
+            XCTAssertEqual(color(at: 0), EditorColors.focused)
+            XCTAssertEqual(color(at: 12), EditorColors.focused)
+            XCTAssertEqual(color(at: 27), .secondaryLabelColor)
+        }
+        // Markers still show only where the cursor is.
+        XCTAssertNil(tv.textStorage?.attribute(.solitudeHidden, at: 23, effectiveRange: nil))
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
+        XCTAssertNotNil(tv.textStorage?.attribute(.solitudeHidden, at: 23, effectiveRange: nil))
+        editor.settings.focusParagraph = true
+        XCTAssertTrue(tv.showsFocusRule)
+        XCTAssertEqual(color(at: 0), EditorColors.focused)
+        XCTAssertEqual(color(at: 12), EditorColors.body)
+    }
+
     func testChangingTypographyRestylesLikeAFreshEditor() {
         open("# One\nSome *emphasis* and “speech”.\n> A quote\n***\nThe end.")
         tv.setSelectedRange(NSRange(location: 10, length: 0))
