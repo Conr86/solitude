@@ -218,17 +218,23 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
   - Frontmatter other than Longform's (such as wiki.js `title:` and dates) is dropped, per the import rules.
 - **Done when the real novel lives in Solitude and gets written in daily.**
 
-### 7. Writing niceties
-- Word counts (per node, per manuscript, per session), computed in the core from the `LoroText`. Don't count Markdown markers as words: `# Chapter One` is two words, and a lone `***` is zero.
-- Session and project goals.
-- Focus / typewriter mode.
-- Light/dark themes and typography settings.
+### 7. Writing niceties ✅
+- **Word counts**, computed in the core from the `LoroText` (rules in [docs/MARKDOWN.md](docs/MARKDOWN.md#word-counts)). The open document's is under the editor; a manuscript's total is at the top of the sidebar while its project is open (Milestone 8). They were tried on every row of the tree first, where they read as the number of items inside.
+  - Counts aren't stored. All are worked out at launch (300 chapters of 3,600 words took 31 ms in a release build), and the open document's again as it's edited (about 60 µs), at most five times a second.
+- **Session goal**, set in Settings and shown at the bottom of the sidebar only when there is one. A session starts when the app opens (or right-click the goal → Start New Session). It counts words added less words cut, across every document; imported words don't count.
+- **Focus:** full screen (SwiftUI's single `Window` scene doesn't allow it by itself; see `FullScreenEnabler`), and typewriter scrolling (View menu, ⌥⌘T, off by default), which keeps the line being written halfway down the window. Dimming everything but the current paragraph was already part of the look.
+- **Previous and next chapter** buttons under the editor, and in the Go menu (⌥⌘← and ⌥⌘→). They follow manuscript order within the project, through folders, and are hidden for documents outside a manuscript.
+- **Theme and typography** in Settings: light, dark or system; text size, line height and column width. Changes apply to the open document straight away.
+- Not built: project goals. Add them if real use asks for them.
 - **Done early:** the legacy app's look. Libre Baskerville (bundled, OFL), muted body text with the paragraph holding the cursor in full strength and a rule in its left margin, tinted dialogue, line height 1.75 and the old heading sizes, and a "Write something…" hint in an empty document. Colours have light and dark values (`EditorColors`).
 
-### 8. Worlds alongside projects
-- Milestone 4 stores a project's world link (right-click a project → World), but nothing shows it yet.
-- Show the linked world's folders and documents with the project in the sidebar, so a story's characters and places are one click away while writing it. Opening one doesn't move it: it still lives in its world.
-- If only some of a world's material matters to a project, a project can pin entries (a list of `doc_id`s) instead of showing everything.
+### 8. Project view, with its world ✅
+- The whole tree is for organising; an open project is for writing one story. Open one by double-clicking it, or with Open Project (context menu, or Go menu ⌥⌘↓). **All Writing**, at the top of the sidebar (⌥⌘↑), goes back.
+- An open project fills the sidebar with three sections: **Manuscript**, **Outlines & Notes** (what's in the project but not its manuscript), and its **linked world**, if it has one. World documents still live in their world; opening one doesn't move it.
+- Dragging between the first two sections puts a document in the manuscript or takes it out. A new document made next to a note is a note.
+- The project stays open across launches, and each project reopens at the document it was left on. Selecting anything outside the project (a new project, say) goes back to the whole tree.
+- Changing which world a project links to, and dragging in or out of the project, is done in the whole tree.
+- Later, if only some of a world's material matters to a project: let the project pin entries (a list of `doc_id`s) instead of showing everything.
 
 ---
 

@@ -10,12 +10,14 @@ struct SidebarView: NSViewRepresentable {
     let outline: Outline
     let selection: String?
     let renaming: String?
+    let project: String?
 
     init(model: AppModel) {
         self.model = model
         outline = model.outline
         selection = model.selection
         renaming = model.renaming
+        project = model.project
     }
 
     func makeCoordinator() -> SidebarController { SidebarController(model: model) }
@@ -23,7 +25,7 @@ struct SidebarView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView { context.coordinator.scrollView }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        context.coordinator.update(outline: outline, selection: selection, renaming: renaming)
+        context.coordinator.update(outline: outline, selection: selection, renaming: renaming, project: project)
     }
 }
 
@@ -40,6 +42,23 @@ final class SidebarItem: NSObject {
     }
 }
 
+/// A heading over part of an open project: its manuscript, its notes or its world.
+final class SidebarSection: NSObject {
+    let title: String
+    /// The node its rows are children of.
+    let parent: String
+    /// For a project's own sections: whether rows here are in the manuscript.
+    let inManuscript: Bool?
+    var children: [SidebarItem]
+
+    init(title: String, parent: String, inManuscript: Bool?, children: [SidebarItem]) {
+        self.title = title
+        self.parent = parent
+        self.inManuscript = inManuscript
+        self.children = children
+    }
+}
+
 extension NSPasteboard.PasteboardType {
     static let sidebarNode = NSPasteboard.PasteboardType("app.solitude.node")
 }
@@ -51,9 +70,17 @@ final class SidebarController: NSObject {
     let outlineView = SidebarOutlineView()
 
     private var outline = Outline(nodes: [])
-    private var roots: [SidebarItem] = []
+    /// The project that fills the sidebar, if one is open.
+    private var project: String?
+    /// The top rows: sections when a project is open, and otherwise nodes.
+    private var roots: [NSObject] = []
     private var items: [String: SidebarItem] = [:]
-    /// Set while the controller changes the selection itself.
+    /// The nodes whose rows are expanded, in the whole tree or in a project.
+    /// Kept here because the outline view forgets rows that aren't showing.
+    private var expanded = Set(UserDefaults.standard.stringArray(forKey: expandedKey) ?? [])
+    private static let expandedKey = "expandedNodes"
+    private var hasAppeared = false
+    /// Set while the controller changes the rows or the selection itself.
     private var syncingSelection = false
 
     init(model: AppModel) {
@@ -72,6 +99,8 @@ final class SidebarController: NSObject {
         outlineView.dataSource = self
         outlineView.delegate = self
         outlineView.controller = self
+        outlineView.target = self
+        outlineView.doubleAction = #selector(openClickedProject)
         outlineView.registerForDraggedTypes([.sidebarNode])
         outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
         outlineView.draggingDestinationFeedbackStyle = .sourceList
@@ -86,14 +115,13 @@ final class SidebarController: NSObject {
         scrollView.drawsBackground = false
     }
 
-    func update(outline: Outline, selection: String?, renaming: String?) {
-        if outline != self.outline {
+    func update(outline: Outline, selection: String?, renaming: String?, project: String?) {
+        if outline != self.outline || project != self.project {
             self.outline = outline
+            self.project = project
             rebuild()
-            if outlineView.autosaveName == nil {
-                // Restores which rows were expanded last time, now there are rows.
-                outlineView.autosaveExpandedItems = true
-                outlineView.autosaveName = "Sidebar"
+            if !hasAppeared {
+                hasAppeared = true
                 // Keys go to the sidebar until an editor takes them, as when a
                 // folder is selected at launch.
                 DispatchQueue.main.async { [outlineView] in
@@ -122,9 +150,39 @@ final class SidebarController: NSObject {
                 return item
             }
         }
-        roots = build(nil)
+        if let project, let node = outline.node(project) {
+            let rows = build(project)
+            var sections = [
+                SidebarSection(title: "Manuscript", parent: project, inManuscript: true,
+                               children: rows.filter(\.node.inManuscript)),
+                SidebarSection(title: "Outlines & Notes", parent: project, inManuscript: false,
+                               children: rows.filter { !$0.node.inManuscript }),
+            ]
+            if let world = node.world.flatMap({ outline.node($0) }) {
+                sections.append(SidebarSection(title: world.title, parent: world.id, inManuscript: nil,
+                                               children: build(world.id)))
+            }
+            roots = sections
+        } else {
+            roots = build(nil)
+        }
         items = next
+        // Reloading can move the selection to whatever row is now in its place.
+        syncingSelection = true
+        defer { syncingSelection = false }
         outlineView.reloadData()
+        for root in roots {
+            if root is SidebarSection { outlineView.expandItem(root) }
+        }
+        restoreExpanded(roots.flatMap { ($0 as? SidebarSection)?.children ?? [$0 as? SidebarItem].compactMap { $0 } })
+    }
+
+    /// Expands the rows among `rows` that were expanded before, and then
+    /// those inside them (see `outlineViewItemDidExpand`).
+    private func restoreExpanded(_ rows: [SidebarItem]) {
+        for row in rows where expanded.contains(row.id) {
+            if outlineView.isItemExpanded(row) { restoreExpanded(row.children) } else { outlineView.expandItem(row) }
+        }
     }
 
     private func syncSelection(_ id: String?) {
@@ -160,6 +218,14 @@ final class SidebarController: NSObject {
     }
 
     fileprivate func item(_ any: Any?) -> SidebarItem? { any as? SidebarItem }
+
+    private func children(of any: Any?) -> [NSObject] {
+        switch any {
+        case let item as SidebarItem: item.children
+        case let section as SidebarSection: section.children
+        default: roots
+        }
+    }
 
     // MARK: Actions
 
@@ -206,13 +272,22 @@ final class SidebarController: NSObject {
     /// What a menu item acts on: a node ID, or a creation request.
     private struct Create {
         let kind: NodeKind
-        let parent: String?
-        let index: UInt64
+        let place: AppModel.Placement
     }
 
     @objc private func createFromMenu(_ sender: NSMenuItem) {
         guard let c = sender.representedObject as? Box<Create> else { return }
-        Task { await model.create(c.value.kind, in: c.value.parent, at: c.value.index) }
+        Task { await model.create(c.value.kind, at: c.value.place) }
+    }
+
+    @objc private func openClickedProject(_ sender: Any?) {
+        if let item = outlineView.item(atRow: outlineView.clickedRow) as? SidebarItem, item.node.kind == .project {
+            model.openProject(item.id)
+        }
+    }
+
+    @objc private func openProjectFromMenu(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { model.openProject(id) }
     }
 
     @objc private func renameFromMenu(_ sender: NSMenuItem) {
@@ -244,24 +319,16 @@ private final class Box<T>: NSObject {
 
 extension SidebarController: NSOutlineViewDataSource {
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        (self.item(item)?.children ?? roots).count
+        children(of: item).count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        (self.item(item)?.children ?? roots)[index]
+        children(of: item)[index]
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        guard let item = self.item(item) else { return false }
+        guard let item = self.item(item) else { return item is SidebarSection }
         return item.node.kind != .document && !item.children.isEmpty
-    }
-
-    func outlineView(_ outlineView: NSOutlineView, persistentObjectForItem item: Any?) -> Any? {
-        self.item(item)?.id
-    }
-
-    func outlineView(_ outlineView: NSOutlineView, itemForPersistentObject object: Any) -> Any? {
-        (object as? String).flatMap { items[$0] }
     }
 
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
@@ -274,27 +341,32 @@ extension SidebarController: NSOutlineViewDataSource {
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo,
                      proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
         guard let id = draggedId(info) else { return [] }
-        var parent = self.item(item)
+        var target = item
         // Dropping onto a document means "next to it".
-        if let target = parent, target.node.kind == .document {
-            let up = target.node.parent.flatMap { items[$0] }
-            let at = outline.index(of: target.id) + 1
-            outlineView.setDropItem(up, dropChildIndex: at)
-            parent = up
+        if let document = self.item(item), document.node.kind == .document {
+            target = outlineView.parent(forItem: document)
+            outlineView.setDropItem(target, dropChildIndex: outlineView.childIndex(forItem: document) + 1)
         }
-        return model.canMove(id, to: parent?.id) ? .move : []
+        // Between an open project's sections isn't anywhere.
+        if target == nil, project != nil { return [] }
+        return model.canMove(id, to: nodeId(of: target)) ? .move : []
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo,
                      item: Any?, childIndex index: Int) -> Bool {
-        guard let id = draggedId(info), let node = outline.node(id) else { return false }
-        let parent = self.item(item)?.id
-        var at = index < 0 ? UInt64.max : UInt64(index)
-        // The drop index counts the dragged row in its old place; the core's doesn't.
-        if index >= 0, node.parent == parent, outline.index(of: id) < index { at -= 1 }
-        model.move(id, to: parent, at: at)
+        guard let id = draggedId(info) else { return false }
+        let parent = nodeId(of: item)
+        let rows = children(of: item)
+        let next = index >= 0 && index < rows.count ? self.item(rows[index]) : nil
+        let at = outline.index(moving: id, to: parent, before: next?.id)
+        model.move(id, to: parent, at: at, inManuscript: (item as? SidebarSection)?.inManuscript)
         if let parent, let up = items[parent] { outlineView.expandItem(up) }
         return true
+    }
+
+    /// The node that a row's children belong to, or `nil` for the top level.
+    private func nodeId(of any: Any?) -> String? {
+        (any as? SidebarSection)?.parent ?? item(any)?.id
     }
 
     private func draggedId(_ info: any NSDraggingInfo) -> String? {
@@ -307,12 +379,46 @@ extension SidebarController: NSOutlineViewDataSource {
 
 extension SidebarController: NSOutlineViewDelegate, NSTextFieldDelegate {
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        if let section = item as? SidebarSection {
+            let cell = outlineView.makeView(withIdentifier: SectionCell.identifier, owner: nil) as? SectionCell
+                ?? SectionCell()
+            cell.textField?.stringValue = section.title
+            return cell
+        }
         guard let item = self.item(item) else { return nil }
         let cell = outlineView.makeView(withIdentifier: NodeCell.identifier, owner: nil) as? NodeCell
             ?? NodeCell()
         cell.textField?.delegate = self
         cell.configure(item.node, dimmed: isOutsideManuscript(item.node))
         return cell
+    }
+
+    // Sections are headings: always open, never selected.
+
+    func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool { item is SidebarSection }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { item is SidebarItem }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool { item is SidebarItem }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool {
+        item is SidebarItem
+    }
+
+    func outlineViewItemDidExpand(_ notification: Notification) {
+        guard let item = notification.userInfo?["NSObject"] as? SidebarItem else { return }
+        setExpanded(item, true)
+        restoreExpanded(item.children)
+    }
+
+    func outlineViewItemDidCollapse(_ notification: Notification) {
+        if let item = notification.userInfo?["NSObject"] as? SidebarItem { setExpanded(item, false) }
+    }
+
+    private func setExpanded(_ item: SidebarItem, _ value: Bool) {
+        guard expanded.contains(item.id) != value else { return }
+        if value { expanded.insert(item.id) } else { expanded.remove(item.id) }
+        UserDefaults.standard.set(expanded.sorted(), forKey: Self.expandedKey)
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
@@ -390,6 +496,29 @@ final class NodeCell: NSTableCellView {
     }
 }
 
+/// A section's heading. The outline view gives it the source list's heading style.
+final class SectionCell: NSTableCellView {
+    static let identifier = NSUserInterfaceItemIdentifier("SectionCell")
+
+    init() {
+        super.init(frame: .zero)
+        identifier = Self.identifier
+        let field = NSTextField(labelWithString: "")
+        field.lineBreakMode = .byTruncatingTail
+        field.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        textField = field
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+}
+
 /// Return renames the selected row; ⌘⌫ deletes it.
 final class SidebarOutlineView: NSOutlineView {
     weak var controller: SidebarController?
@@ -412,20 +541,33 @@ final class SidebarOutlineView: NSOutlineView {
 extension SidebarController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let clicked = outlineView.item(atRow: outlineView.clickedRow) as? SidebarItem
+        let row = outlineView.item(atRow: outlineView.clickedRow)
+        let clicked = row as? SidebarItem
+        let section = row as? SidebarSection
+
+        if let clicked, clicked.node.kind == .project {
+            let open = NSMenuItem(title: "Open Project", action: #selector(openProjectFromMenu), keyEquivalent: "")
+            open.target = self
+            open.representedObject = clicked.id
+            menu.addItem(open)
+            menu.addItem(.separator())
+        }
 
         // New nodes go inside the clicked container, or next to a clicked document.
         for (title, kind) in [("New Document", NodeKind.document), ("New Folder", .folder),
                               ("New Project", .project), ("New World", .world)] {
-            let (parent, index) = model.placement(for: kind, near: clicked?.id)
+            // Projects and worlds are made in the whole tree.
+            if project != nil, kind == .project || kind == .world { continue }
+            let place = section.map { AppModel.Placement(parent: $0.parent, inManuscript: $0.inManuscript) }
+                ?? model.placement(for: kind, near: clicked?.id)
             let item = NSMenuItem(title: title, action: #selector(createFromMenu), keyEquivalent: "")
             item.target = self
-            item.representedObject = Box(Create(kind: kind, parent: parent, index: index))
+            item.representedObject = Box(Create(kind: kind, place: place))
             // Offer only what fits where the click was: inside a clicked container,
             // or beside a clicked document. (The toolbar's + can still make it at the top.)
             if let clicked {
                 let natural = clicked.node.kind == .document ? clicked.node.parent : clicked.id
-                if parent != natural { continue }
+                if place.parent != natural { continue }
             }
             menu.addItem(item)
         }

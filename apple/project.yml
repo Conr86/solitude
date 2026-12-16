@@ -73,6 +73,8 @@ targets:
     sources:
       - SolitudeTests
       - Solitude/DocumentBinding.swift
+      - Solitude/Outline.swift
+      - Solitude/WordCounts.swift
     dependencies:
       - target: SolitudeCore
       - package: EditorKit

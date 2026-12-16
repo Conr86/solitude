@@ -5,6 +5,7 @@ import SwiftUI
 @main
 struct SolitudeApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    @AppStorage(PreferenceKey.typewriter) private var typewriter = false
 
     var body: some Scene {
         Window("Solitude", id: "main") {
@@ -16,6 +17,16 @@ struct SolitudeApp: App {
             SidebarCommands()
             CommandGroup(replacing: .newItem) {
                 NewNodeButtons(model: appDelegate.model)
+            }
+            CommandGroup(after: .sidebar) {
+                Toggle("Typewriter Scrolling", isOn: $typewriter)
+                    .keyboardShortcut("t", modifiers: [.command, .option])
+                Divider()
+            }
+            CommandMenu("Go") {
+                ChapterButtons(model: appDelegate.model)
+                Divider()
+                ProjectButtons(model: appDelegate.model)
             }
             CommandGroup(replacing: .importExport) {
                 Button("Import Obsidian Vault…") { appDelegate.model.chooseVault() }
@@ -51,8 +62,39 @@ struct NewNodeButtons: View {
     }
 }
 
+/// Previous and Next Chapter, for the menu bar.
+struct ChapterButtons: View {
+    let model: AppModel
+
+    var body: some View {
+        let (previous, next) = model.chapters
+        Button("Previous Chapter") { model.openChapter(previous) }
+            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            .disabled(previous == nil)
+        Button("Next Chapter") { model.openChapter(next) }
+            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            .disabled(next == nil)
+    }
+}
+
+/// Open Project and All Writing, for the menu bar.
+struct ProjectButtons: View {
+    let model: AppModel
+
+    var body: some View {
+        Button("Open Project") { if let project = model.selectedProject { model.openProject(project.id) } }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(model.project != nil || model.selectedProject == nil)
+        Button("All Writing") { model.closeProject() }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .disabled(model.project == nil)
+    }
+}
+
 struct ContentView: View {
     @Bindable var model: AppModel
+    @AppStorage(PreferenceKey.theme) private var theme = Theme.system
+    private var editor = EditorPreferences()
 
     var body: some View {
         Group {
@@ -61,7 +103,11 @@ struct ContentView: View {
                 Color.clear
             case .ready:
                 NavigationSplitView {
-                    SidebarView(model: model)
+                    VStack(spacing: 0) {
+                        ProjectHeader(model: model)
+                        SidebarView(model: model)
+                        SessionBar(model: model)
+                    }
                         .navigationSplitViewColumnWidth(min: 180, ideal: 240, max: 400)
                         .toolbar {
                             ToolbarItem {
@@ -73,7 +119,10 @@ struct ContentView: View {
                             }
                         }
                 } detail: {
-                    detail
+                    VStack(spacing: 0) {
+                        detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        EditorBar(model: model)
+                    }
                 }
             case .failed(let message):
                 ContentUnavailableView("Couldn't open your writing",
@@ -82,7 +131,9 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 640, minHeight: 320)
+        .background(FullScreenEnabler())
         .navigationTitle(selectedTitle)
+        .onChange(of: theme, initial: true) { theme.apply() }
         .task { await model.load() }
         .alert("Something went wrong",
                isPresented: Binding(get: { model.errorMessage != nil },
@@ -117,9 +168,9 @@ struct ContentView: View {
 
     @ViewBuilder private var detail: some View {
         if let document = model.document {
-            EditorView(document: document)
+            EditorView(document: document, settings: editor.settings,
+                       onEdit: { [model] in model.documentEdited() })
                 .id(document.id())
-                .ignoresSafeArea(edges: .bottom)
         } else if let id = model.selection, model.outline.node(id)?.kind == .document {
             Color.clear // opening
         } else {

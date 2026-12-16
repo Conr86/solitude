@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use crate::db::{self, DocKind, WorkspaceRow};
-use crate::doc::{Document, PersistedDoc};
+use crate::doc::{self, Document, PersistedDoc};
 use crate::error::{CoreError, Result};
 use crate::tree::WorkspaceTree;
 use crate::worker::{self, Msg};
@@ -135,6 +135,38 @@ impl Store {
             saved,
             self.tx.clone(),
         )))))
+    }
+
+    /// How many words each of these content documents has, by document ID,
+    /// counting unsaved edits. One that can't be read is left out, so it
+    /// doesn't hide the others' counts.
+    ///
+    /// Each document is its own job on the store's thread, so opening and
+    /// saving documents doesn't wait for a whole workspace to be counted.
+    pub async fn word_counts(&self, ids: Vec<String>) -> Result<HashMap<String, u64>> {
+        let mut counts = HashMap::with_capacity(ids.len());
+        for id in ids {
+            let words = if let Some(open) = self.already_open(&id) {
+                Ok(doc::words_in(&open.loro))
+            } else {
+                let id = id.clone();
+                worker::run(&self.tx, move |w| {
+                    if db::doc_workspace(&w.conn, &id, DocKind::Content)?.is_none() {
+                        return Err(CoreError::NotFound { id });
+                    }
+                    Ok(doc::words_in(&w.load(&id)?.0))
+                })
+                .await
+            };
+            match words {
+                Ok(words) => {
+                    counts.insert(id, words);
+                }
+                Err(CoreError::Closed) => return Err(CoreError::Closed),
+                Err(e) => eprintln!("solitude: couldn't count the words in {id}: {e}"),
+            }
+        }
+        Ok(counts)
     }
 
     /// Opens a workspace's tree, or returns it if it's already open.
@@ -429,6 +461,29 @@ mod tests {
             block_on(store.documents(Uuid::now_v7().to_string())),
             Err(CoreError::NotFound { .. })
         ));
+    }
+
+    #[test]
+    fn counts_words_in_open_and_closed_documents() {
+        let (_dir, _path, store, ws) = setup();
+        let closed = block_on(store.create_document(ws.id.clone())).unwrap();
+        closed
+            .splice(0, 0, "# Landfall\nThe tide came in.".into())
+            .unwrap();
+        let closed_id = closed.id();
+        drop(closed);
+        let open = block_on(store.create_document(ws.id.clone())).unwrap();
+        open.splice(0, 0, "Not *yet* saved.".into()).unwrap();
+        assert_eq!(open.word_count(), 3);
+        let empty = block_on(store.create_document(ws.id)).unwrap().id();
+
+        let missing = new_id();
+        let ids = vec![closed_id.clone(), open.id(), empty.clone(), missing];
+        let counts = block_on(store.word_counts(ids)).unwrap();
+        assert_eq!(
+            counts,
+            HashMap::from([(closed_id, 5), (open.id(), 3), (empty, 0)])
+        );
     }
 
     /// Records what a listener hears.

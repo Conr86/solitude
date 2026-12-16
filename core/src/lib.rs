@@ -6,6 +6,7 @@ mod error;
 mod import;
 mod store;
 mod tree;
+mod words;
 mod worker;
 
 pub use doc::{Document, TextEdit, TextListener};
@@ -22,22 +23,4 @@ uniffi::setup_scaffolding!();
 #[uniffi::export]
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
-}
-
-/// Counts words: runs of characters separated by Unicode whitespace.
-#[uniffi::export]
-pub fn word_count(text: String) -> u64 {
-    text.split_whitespace().count() as u64
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn counts_words() {
-        assert_eq!(word_count(String::new()), 0);
-        assert_eq!(word_count("  one\ttwo\nthree  ".into()), 3);
-        assert_eq!(word_count("café naïve 日本語".into()), 3);
-    }
 }

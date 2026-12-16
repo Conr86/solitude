@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import Observation
 import SolitudeCore
-import SwiftUI
 
 /// Copies the store into a backup folder: at launch, every hour while the
 /// app runs, on quit, and on request. Each backup is one complete SQLite file,
@@ -128,43 +127,5 @@ final class Backups {
         for backup in backups where !keep.contains(backup.url) {
             try? FileManager.default.removeItem(at: backup.url)
         }
-    }
-}
-
-struct SettingsView: View {
-    let backups: Backups
-
-    var body: some View {
-        Form {
-            Section {
-                LabeledContent("Back up to") {
-                    VStack(alignment: .trailing, spacing: 6) {
-                        Text(backups.folder.path(percentEncoded: false))
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                        HStack {
-                            Button("Show in Finder") { backups.showInFinder() }
-                            Button("Choose…") { backups.chooseFolder() }
-                        }
-                    }
-                }
-                LabeledContent("Last backup") {
-                    if let error = backups.lastError {
-                        Text(error).foregroundStyle(.red)
-                    } else if let date = backups.lastBackup {
-                        Text(date, format: .dateTime.day().month().hour().minute())
-                    } else {
-                        Text("Never")
-                    }
-                }
-            } footer: {
-                Text("Solitude saves a copy of all your writing when it opens, every hour, and when it quits. It keeps the 10 newest copies and one a day for 30 days. Each copy is a single file, so the folder can be in iCloud Drive, Dropbox or on another drive.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }

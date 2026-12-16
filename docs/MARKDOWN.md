@@ -53,6 +53,12 @@ This is deliberately simpler than CommonMark's delimiter rules. Every document i
 - Markers (the characters in the syntax above, plus the heading and quote prefixes) are hidden, except in the paragraph containing the selection.
 - Scene break characters are never hidden. They are restyled instead.
 
+## Word counts
+
+A word is a run of text with at least one letter or digit in it. Words are separated by whitespace and by dashes (`—` or `--`), so `the tide—it turned` is four words.
+
+No marker is a letter or a digit, so markers never count: `# Chapter One` is two words, `***` is none, and `un*frigging*believable` is one.
+
 ## Export (to CommonMark)
 
 Export turns the line model into standard CommonMark. It is lossless in meaning:

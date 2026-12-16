@@ -34,6 +34,17 @@ private func withStorePath(_ body: (String) async throws -> Void) async throws {
     }
 }
 
+@Test func wordCountsCrossTheBridge() async throws {
+    try await withStorePath { path in
+        let store = try await Store.open(path: path)
+        let ws = try await store.createWorkspace(name: "Novel")
+        let doc = try await store.createDocument(workspaceId: ws.id)
+        try doc.splice(start: 0, deleteLen: 0, insert: "# One\n***\ncafé 👩‍👩‍👧 *naïve*")
+        #expect(doc.wordCount() == 3)
+        #expect(try await store.wordCounts(ids: [doc.id()]) == [doc.id(): 3])
+    }
+}
+
 @Test func errorsCrossTheBridgeAsThrows() async throws {
     try await withStorePath { path in
         let store = try await Store.open(path: path)

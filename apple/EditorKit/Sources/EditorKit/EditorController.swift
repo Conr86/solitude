@@ -40,7 +40,13 @@ public final class EditorController: NSObject {
     private var textStorage: NSTextStorage { textView.textStorage! }
     private var layoutManager: NSLayoutManager { textView.layoutManager! }
 
-    public init(text: String) {
+    /// How the text looks and scrolls. Changing it restyles everything.
+    public var settings: EditorSettings {
+        didSet { if settings != oldValue { settingsChanged(from: oldValue) } }
+    }
+
+    public init(text: String, settings: EditorSettings = EditorSettings()) {
+        self.settings = settings
         // Build the stack explicitly so we are on TextKit 1 from the start
         // (rather than relying on the `layoutManager` accessor downgrading it).
         let storage = NSTextStorage(string: text)
@@ -52,6 +58,12 @@ public final class EditorController: NSObject {
 
         textView = EditorTextView(frame: .zero, textContainer: container)
         super.init()
+
+        styler.bodySize = settings.textSize
+        styler.lineHeight = settings.lineHeight
+        textView.measure = settings.columnWidth
+        textView.typewriter = settings.typewriter
+        textView.bodyLineHeight = settings.textSize * settings.lineHeight
 
         storage.delegate = self
         layout.delegate = self
@@ -105,6 +117,24 @@ public final class EditorController: NSObject {
         }
         let start = move(r.location)
         return NSRange(location: start, length: max(0, move(NSMaxRange(r)) - start))
+    }
+
+    // MARK: - Settings
+
+    private func settingsChanged(from old: EditorSettings) {
+        if settings.textSize != old.textSize || settings.lineHeight != old.lineHeight {
+            styler.bodySize = settings.textSize
+            styler.lineHeight = settings.lineHeight
+            textView.typingAttributes = styler.baseAttributes
+            textView.placeholderAttributes = styler.placeholderAttributes
+            pending = [NSRange(location: 0, length: textStorage.length)]
+            refresh()
+            textView.needsDisplay = true
+        }
+        textView.measure = settings.columnWidth
+        textView.typewriter = settings.typewriter
+        textView.bodyLineHeight = settings.textSize * settings.lineHeight
+        textView.settingsChanged()
     }
 
     // MARK: - Restyling
@@ -249,7 +279,13 @@ extension EditorController: @MainActor NSLayoutManagerDelegate {
 /// giving revealed markers room without rewrapping.
 @MainActor
 public final class EditorTextView: NSTextView {
-    public var measure: CGFloat = 680
+    /// The column's width, at most. Call `settingsChanged()` after changing it.
+    var measure: CGFloat = 680
+    /// Keeps the line holding the caret halfway down the visible area while
+    /// writing. Call `settingsChanged()` after changing it.
+    var typewriter = false
+    /// The height of a line of body text, in points.
+    var bodyLineHeight: CGFloat = 0
     /// Shown, in these attributes, when there's no text.
     public var placeholder = "Write something…"
     var placeholderAttributes: [NSAttributedString.Key: Any] = [:]
@@ -318,15 +354,87 @@ public final class EditorTextView: NSTextView {
         let rightMargin = newSize.width - inset - column
         let overhang = max(0, min(column * 0.3, rightMargin - 12))
 
-        if textContainerInset.width != inset {
-            textContainerInset = NSSize(width: inset, height: 64)
-        }
+        let insets = NSSize(width: inset, height: verticalInset)
+        if textContainerInset != insets { textContainerInset = insets }
         if let c = textContainer as? ColumnTextContainer,
            c.columnWidth != column || c.size.width != column + overhang {
             c.columnWidth = column
             c.size = NSSize(width: column + overhang, height: CGFloat.greatestFiniteMagnitude)
         }
         super.setFrameSize(newSize)
+    }
+
+    // MARK: Typewriter scrolling
+
+    /// The space above and below the text. For typewriter scrolling it's half
+    /// the visible height, so even the first and last lines can sit halfway down.
+    private var verticalInset: CGFloat {
+        guard typewriter, let height = visibleHeight else { return 64 }
+        return max(64, ((height - bodyLineHeight) / 2).rounded(.down))
+    }
+
+    /// The scroll view's height, not counting what the toolbar covers.
+    private var visibleHeight: CGFloat? {
+        guard let scroll = enclosingScrollView else { return nil }
+        let insets = scroll.contentView.contentInsets
+        return scroll.contentView.bounds.height - insets.top - insets.bottom
+    }
+
+    /// Fits the column and the space around it to the settings again, keeping
+    /// the caret's line in view.
+    func settingsChanged() {
+        setFrameSize(frame.size)
+        sizeToFit()
+        scrollRangeToVisible(selectedRange())
+    }
+
+    public override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+        guard let clip = superview as? NSClipView else { return }
+        clip.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(clipViewResized),
+                                               name: NSView.frameDidChangeNotification, object: clip)
+    }
+
+    /// The text view only hears about width changes itself, but the space
+    /// typewriter scrolling needs depends on the height.
+    @objc private func clipViewResized(_ notification: Notification) {
+        if typewriter { settingsChanged() }
+    }
+
+    /// AppKit calls this after typing, deleting and moving the caret, but not
+    /// after a click, so clicking never moves the text under the mouse.
+    public override func scrollRangeToVisible(_ range: NSRange) {
+        guard typewriter, range.length == 0, let scroll = enclosingScrollView, let height = visibleHeight,
+              let line = lineRect(at: range.location) else { return super.scrollRangeToVisible(range) }
+        // The text may have just grown; without its new height the scroll would stop short.
+        sizeToFit()
+        let clip = scroll.contentView
+        var bounds = clip.bounds
+        // The view's frame needn't start at zero in the clip view.
+        bounds.origin.y = (convert(line, to: clip).midY - height / 2 - clip.contentInsets.top).rounded()
+        bounds = clip.constrainBoundsRect(bounds)
+        guard bounds.origin != clip.bounds.origin else { return }
+        clip.scroll(to: bounds.origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    /// Where the line holding a caret at `location` is, in the view.
+    private func lineRect(at location: Int) -> NSRect? {
+        guard let lm = layoutManager, let container = textContainer else { return nil }
+        lm.ensureLayout(for: container)
+        let length = (string as NSString).length
+        let rect: NSRect
+        if location >= length, lm.extraLineFragmentTextContainer === container {
+            rect = lm.extraLineFragmentUsedRect // an empty last line, or no text at all
+        } else if length > 0 {
+            let glyph = lm.glyphIndexForCharacter(at: min(location, length - 1))
+            rect = lm.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        } else {
+            return nil
+        }
+        return rect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
     }
 
     /// Every change the user makes (typing, ⌃↩, paste, drop, services) asks

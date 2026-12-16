@@ -20,8 +20,13 @@ final class AppModel {
     private(set) var outline = Outline(nodes: [])
     /// The selected node's tree ID.
     private(set) var selection: String?
+    /// The project that fills the sidebar, or `nil` for the whole tree.
+    private(set) var project: String?
     /// The selected document, once it has opened.
     private(set) var document: Document?
+    /// Every document's word count, and the words written this session.
+    private(set) var wordCounts = WordCounts()
+    private var recount: Task<Void, Never>?
     /// A node whose title the sidebar should start editing (just created).
     var renaming: String?
     /// The last thing that went wrong, for an alert.
@@ -37,6 +42,9 @@ final class AppModel {
     let backups = Backups(storeDirectory: AppModel.storeDirectory)
 
     private static let selectionKey = "selectedNode"
+    private static let projectKey = "openProject"
+    /// The document last open in each project, by the project's tree ID.
+    private static let lastDocumentsKey = "lastDocuments"
 
     func load() async {
         guard case .loading = state else { return }
@@ -56,11 +64,14 @@ final class AppModel {
             // crash) become top-level documents, so no text is unreachable.
             _ = try await tree.adoptOrphans()
             refresh()
+            project = UserDefaults.standard.string(forKey: Self.projectKey)
+                .flatMap { outline.node($0) }.flatMap { $0.kind == .project ? $0.id : nil }
             let saved = UserDefaults.standard.string(forKey: Self.selectionKey)
             let initial = saved.flatMap { outline.node($0) }
                 ?? outline.nodes.first { $0.kind == .document }
             select(initial?.id)
             state = .ready
+            await countNewDocuments()
         } catch {
             state = .failed("\(error)")
         }
@@ -70,8 +81,10 @@ final class AppModel {
 
     func select(_ id: String?) {
         guard id != selection else { return }
+        countOpenDocument() // its last edits, before it closes
         selection = id
         UserDefaults.standard.set(id, forKey: Self.selectionKey)
+        if let id { selected(id) }
         guard let id, let docId = outline.node(id)?.docId, let store else {
             document = nil
             return
@@ -82,21 +95,116 @@ final class AppModel {
             do {
                 let opened = try await store.openDocument(id: docId)
                 // Only if it's still what's selected.
-                if self.selection == id { self.document = opened }
+                guard self.selection == id else { return }
+                self.wordCounts.found(docId, Int(opened.wordCount()))
+                self.document = opened
             } catch {
                 self.errorMessage = "Couldn't open “\(self.outline.node(id)?.title ?? "")”: \(error)"
             }
         }
     }
 
+    private func selected(_ id: String) {
+        // The selection is always on show: going elsewhere leaves the project.
+        if let project, !outline.project(project, shows: id) { closeProject() }
+        if outline.node(id)?.kind == .document, let home = outline.project(containing: id) {
+            var last = UserDefaults.standard.dictionary(forKey: Self.lastDocumentsKey) ?? [:]
+            last[home.id] = id
+            UserDefaults.standard.set(last, forKey: Self.lastDocumentsKey)
+        }
+    }
+
+    /// Fills the sidebar with one project and its world. Keeps the open
+    /// document if it's in there, and otherwise picks up where the project was left.
+    func openProject(_ id: String) {
+        guard outline.node(id)?.kind == .project else { return }
+        project = id
+        UserDefaults.standard.set(id, forKey: Self.projectKey)
+        if let selection, outline.project(id, shows: selection) { return }
+        let last = UserDefaults.standard.dictionary(forKey: Self.lastDocumentsKey)?[id] as? String
+        let resumed = last.flatMap { outline.project(containing: $0)?.id == id ? $0 : nil }
+        select(resumed ?? outline.firstDocument(in: id)?.id)
+    }
+
+    /// Goes back to the whole tree. The open document stays open.
+    func closeProject() {
+        project = nil
+        UserDefaults.standard.removeObject(forKey: Self.projectKey)
+    }
+
+    /// The project that is selected, or that the selection is in.
+    var selectedProject: Node? {
+        guard let selection, let node = outline.node(selection) else { return nil }
+        return node.kind == .project ? node : outline.project(containing: selection)
+    }
+
+    /// Opens the manuscript document before or after the selected one.
+    func openChapter(_ chapter: Node?) {
+        if let chapter { select(chapter.id) }
+    }
+
+    /// The chapters either side of the selected one.
+    var chapters: (previous: Node?, next: Node?) {
+        selection.map { outline.chapters(around: $0) } ?? (nil, nil)
+    }
+
+    // MARK: Word counts
+
+    /// Call after each edit to the open document. Counts again shortly, at
+    /// most five times a second.
+    func documentEdited() {
+        guard recount == nil else { return }
+        recount = Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            countOpenDocument()
+        }
+    }
+
+    /// Starts counting the session's words from zero.
+    func startSession() {
+        countOpenDocument()
+        wordCounts.startSession()
+    }
+
+    private func countOpenDocument() {
+        recount?.cancel()
+        recount = nil
+        if let document { wordCounts.changed(document.id(), Int(document.wordCount())) }
+    }
+
+    /// Counts the documents that haven't been counted yet: all of them at
+    /// launch, and the new ones after an import.
+    private func countNewDocuments() async {
+        guard let store else { return }
+        let ids = outline.nodes.compactMap(\.docId).filter { wordCounts.words[$0] == nil }
+        guard !ids.isEmpty else { return }
+        do {
+            let counts = try await store.wordCounts(ids: ids)
+            wordCounts.found(counts.mapValues { Int($0) })
+        } catch {
+            NSLog("Solitude: couldn't count words: %@", "\(error)")
+        }
+    }
+
     // MARK: Changes
 
-    /// Creates a node in `parent` at `index`, selects it and starts renaming it.
-    func create(_ kind: NodeKind, in parent: String?, at index: UInt64 = .max) async {
+    /// Where a new node goes.
+    struct Placement {
+        var parent: String?
+        var index: UInt64 = .max
+        /// Set to override what the core does, which is to start everything
+        /// made in a project in its manuscript.
+        var inManuscript: Bool?
+    }
+
+    /// Creates a node, selects it and starts renaming it.
+    func create(_ kind: NodeKind, at place: Placement) async {
         guard let tree else { return }
         do {
-            let id = try await tree.create(kind: kind, title: Self.untitled(kind), parent: parent, index: index)
+            let id = try await tree.create(kind: kind, title: Self.untitled(kind), parent: place.parent, index: place.index)
+            if let flag = place.inManuscript { try tree.setInManuscript(id: id, inManuscript: flag) }
             refresh()
+            if let docId = outline.node(id)?.docId { wordCounts.found(docId, 0) }
             select(id)
             renaming = id
         } catch {
@@ -107,20 +215,25 @@ final class AppModel {
     /// Creates a node next to the selection: inside it if it's a container
     /// that allows this kind, after it otherwise, or at the top level.
     func createNearSelection(_ kind: NodeKind) async {
-        let (parent, index) = placement(for: kind, near: selection)
-        await create(kind, in: parent, at: index)
+        await create(kind, at: placement(for: kind, near: selection))
     }
 
     /// Where a new node of `kind` goes when made from `id`'s context.
-    func placement(for kind: NodeKind, near id: String?) -> (parent: String?, index: UInt64) {
-        guard let tree, let id, let node = outline.node(id) else { return (nil, .max) }
+    func placement(for kind: NodeKind, near id: String?) -> Placement {
+        guard let tree else { return Placement() }
+        guard let id, let node = outline.node(id) else {
+            return Placement(parent: tree.canCreate(kind: kind, parent: project) ? project : nil)
+        }
         if node.kind != .document, tree.canCreate(kind: kind, parent: id) {
-            return (id, .max)
+            return Placement(parent: id)
         }
         if tree.canCreate(kind: kind, parent: node.parent) {
-            return (node.parent, UInt64(outline.index(of: id) + 1))
+            // Next to a note, a new document is a note too.
+            let besideNote = outline.project(containing: id) != nil && !node.inManuscript
+            return Placement(parent: node.parent, index: UInt64(outline.index(of: id) + 1),
+                             inManuscript: besideNote ? false : nil)
         }
-        return (nil, .max)
+        return Placement()
     }
 
     func canCreate(_ kind: NodeKind, in parent: String?) -> Bool {
@@ -143,9 +256,13 @@ final class AppModel {
         tree?.canMove(id: id, parent: parent) ?? false
     }
 
-    /// Moves a node so it ends up at `index` among `parent`'s children.
-    func move(_ id: String, to parent: String?, at index: UInt64) {
-        perform { try $0.moveNode(id: id, parent: parent, index: index) }
+    /// Moves a node so it ends up at `index` among `parent`'s children, and
+    /// in or out of the manuscript if `inManuscript` says.
+    func move(_ id: String, to parent: String?, at index: UInt64, inManuscript: Bool? = nil) {
+        perform {
+            try $0.moveNode(id: id, parent: parent, index: index)
+            if let inManuscript { try $0.setInManuscript(id: id, inManuscript: inManuscript) }
+        }
     }
 
     func delete(_ id: String) {
@@ -181,7 +298,9 @@ final class AppModel {
         do {
             let summary = try await tree.importVault(plan: plan)
             refresh()
+            closeProject() // what came in is in the whole tree
             importMessage = summary.message
+            await countNewDocuments()
         } catch {
             fail(error)
         }
@@ -212,6 +331,7 @@ final class AppModel {
     private func refresh() {
         guard let tree else { return }
         outline = Outline(nodes: tree.nodes())
+        if let project, outline.node(project) == nil { closeProject() }
         if let selection, outline.node(selection) == nil { select(nil) }
     }
 
@@ -253,40 +373,4 @@ final class AppModel {
         #endif
         return URL.applicationSupportDirectory.appendingPathComponent(name, isDirectory: true)
     }
-}
-
-/// The workspace tree as a flat list from the core, with lookups.
-struct Outline: Equatable {
-    let nodes: [Node]
-    private let byId: [String: Node]
-    private let childrenByParent: [String?: [Node]]
-
-    init(nodes: [Node]) {
-        self.nodes = nodes
-        byId = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        childrenByParent = Dictionary(grouping: nodes, by: \.parent)
-    }
-
-    static func == (a: Outline, b: Outline) -> Bool { a.nodes == b.nodes }
-
-    func node(_ id: String) -> Node? { byId[id] }
-
-    func children(of parent: String?) -> [Node] { childrenByParent[parent] ?? [] }
-
-    /// A node's position among its siblings.
-    func index(of id: String) -> Int {
-        children(of: node(id)?.parent).firstIndex { $0.id == id } ?? 0
-    }
-
-    /// The project a node is inside, if any.
-    func project(containing id: String) -> Node? {
-        var parent = node(id)?.parent
-        while let p = parent, let n = node(p) {
-            if n.kind == .project { return n }
-            parent = n.parent
-        }
-        return nil
-    }
-
-    var worlds: [Node] { nodes.filter { $0.kind == .world } }
 }

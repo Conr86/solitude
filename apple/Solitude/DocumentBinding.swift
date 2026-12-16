@@ -9,20 +9,24 @@ import SolitudeCore
 final class DocumentBinding: EditorBacking {
     let document: Document
     let editor: EditorController
+    /// Called after every change to the text, from here or elsewhere.
+    private let onEdit: @MainActor () -> Void
 
-    init(document: Document) {
+    init(document: Document, settings: EditorSettings = EditorSettings(),
+         onEdit: @escaping @MainActor () -> Void = {}) {
         self.document = document
+        self.onEdit = onEdit
         // Read the text and attach the listener together, on this thread, so
         // no change can land between them.
-        editor = EditorController(text: document.text())
+        editor = EditorController(text: document.text(), settings: settings)
         editor.backing = self
         document.setListener(listener: Listener { [weak self] edits in
             if Thread.isMainThread {
-                MainActor.assumeIsolated { self?.editor.apply(edits) }
+                MainActor.assumeIsolated { self?.apply(edits) }
             } else {
                 // Nothing changes text off the main thread yet. When sync does,
                 // these edits must be rebased over local ones made meanwhile.
-                DispatchQueue.main.async { self?.editor.apply(edits) }
+                DispatchQueue.main.async { self?.apply(edits) }
             }
         })
     }
@@ -31,9 +35,15 @@ final class DocumentBinding: EditorBacking {
         document.setListener(listener: nil)
     }
 
+    private func apply(_ edits: [EditorKit.TextEdit]) {
+        editor.apply(edits)
+        onEdit()
+    }
+
     func replaceCharacters(in range: NSRange, with string: String) {
         do {
             try document.splice(start: UInt64(range.location), deleteLen: UInt64(range.length), insert: string)
+            onEdit()
         } catch {
             // The editor and the document disagree, which is a bug. Show what
             // the document holds, since that is what gets saved. Not now: the

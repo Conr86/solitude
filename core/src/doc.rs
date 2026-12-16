@@ -10,6 +10,7 @@ use loro::{
 };
 
 use crate::error::{CoreError, Result};
+use crate::words;
 use crate::worker::{self, Msg};
 
 /// The container that holds a content doc's Markdown.
@@ -107,6 +108,11 @@ pub fn content_snapshot(id: &str, text: &str) -> Result<Vec<u8>> {
         .map_err(|e| corrupt(e.to_string()))
 }
 
+/// How many words a content doc has.
+pub fn words_in(loro: &LoroDoc) -> u64 {
+    words::count(&loro.get_text(CONTENT).to_string())
+}
+
 /// One change to a text, in UTF-16 code units: replace `delete_len` units at
 /// `start` with `insert`. A list of edits applies in order, each to the text
 /// the previous one left.
@@ -177,6 +183,11 @@ impl Document {
     /// The text's length in UTF-16 code units.
     pub fn len_utf16(&self) -> u64 {
         self.text.len_utf16() as u64
+    }
+
+    /// How many words the text has, not counting Markdown markers.
+    pub fn word_count(&self) -> u64 {
+        words_in(&self.doc.loro)
     }
 
     /// Replaces `delete_len` code units at `start` with `insert`, like
