@@ -14,6 +14,7 @@ enum PreferenceKey {
     static let dialogueColor = "dialogueColor"
     static let sessionGoal = "sessionGoal"
     static let exportTitles = "exportTitles"
+    static let settingsTab = "settingsTab"
 }
 
 enum Theme: String, CaseIterable {

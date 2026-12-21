@@ -3,16 +3,32 @@ import SwiftUI
 
 struct SettingsView: View {
     let backups: Backups
+    @AppStorage(PreferenceKey.settingsTab) private var tab = Tab.writing
+
+    enum Tab: String {
+        case writing, appearance, backups
+    }
 
     var body: some View {
-        Form {
-            WritingSettings()
-            AppearanceSettings()
-            BackupSettings(backups: backups)
+        TabView(selection: $tab) {
+            page { WritingSettings() }
+                .tabItem { Label("Writing", systemImage: "pencil.line") }
+                .tag(Tab.writing)
+            page { AppearanceSettings() }
+                .tabItem { Label("Appearance", systemImage: "textformat") }
+                .tag(Tab.appearance)
+            page { BackupSettings(backups: backups) }
+                .tabItem { Label("Backups", systemImage: "clock.arrow.circlepath") }
+                .tag(Tab.backups)
         }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// One tab: a grouped form, as tall as what's in it, so the window fits each tab.
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        Form(content: content)
+            .formStyle(.grouped)
+            .frame(width: 480)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -21,7 +37,7 @@ private struct WritingSettings: View {
     private var editor = EditorPreferences()
 
     var body: some View {
-        Section("Writing") {
+        Section {
             // Empty, not 0, when there's no goal.
             TextField(value: Binding(get: { sessionGoal > 0 ? sessionGoal : nil },
                                      set: { sessionGoal = max(0, $0 ?? 0) }),
@@ -37,14 +53,6 @@ private struct WritingSettings: View {
                 Text("Highlight the current paragraph")
                 Text("Marks the paragraph you're writing in the margin, and mutes the others.")
             }
-            Toggle(isOn: editor.$highlightDialogue) {
-                Text("Highlight dialogue")
-                Text("Colours text inside quotation marks.")
-            }
-            LabeledContent("Dialogue colour") {
-                DialogueSwatches(selection: editor.$dialogueColor)
-            }
-            .disabled(!editor.highlightDialogue)
         }
     }
 }
@@ -83,10 +91,12 @@ private struct AppearanceSettings: View {
     private var editor = EditorPreferences()
 
     var body: some View {
-        Section("Appearance") {
+        Section {
             Picker("Theme", selection: $theme) {
                 ForEach(Theme.allCases, id: \.self) { Text($0.name) }
             }
+        }
+        Section("Text") {
             slider("Text size", editor.$textSize, in: 13...28, step: 1) { "\(Int($0)) pt" }
             slider("Line height", editor.$lineHeight, in: 1.3...2.2, step: 0.05) {
                 $0.formatted(.number.precision(.fractionLength(2)))
@@ -94,6 +104,16 @@ private struct AppearanceSettings: View {
             slider("Column width", editor.$columnWidth, in: 480...960, step: 20) { "\(Int($0)) pt" }
             Button("Reset Text to Defaults") { editor.resetTypography() }
                 .disabled(editor.isDefaultTypography)
+        }
+        Section("Dialogue") {
+            Toggle(isOn: editor.$highlightDialogue) {
+                Text("Highlight dialogue")
+                Text("Colours text inside quotation marks.")
+            }
+            LabeledContent("Colour") {
+                DialogueSwatches(selection: editor.$dialogueColor)
+            }
+            .disabled(!editor.highlightDialogue)
         }
     }
 
@@ -143,8 +163,6 @@ private struct BackupSettings: View {
                     Text("Never")
                 }
             }
-        } header: {
-            Text("Backups")
         } footer: {
             Text("Solitude saves a copy of all your writing when it opens, every hour, and when it quits. It keeps the 10 newest copies and one a day for 30 days. Each copy is a single file, so the folder can be in iCloud Drive, Dropbox or on another drive.")
                 .foregroundStyle(.secondary)
