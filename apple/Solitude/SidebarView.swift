@@ -100,7 +100,7 @@ final class SidebarController: NSObject {
         outlineView.delegate = self
         outlineView.controller = self
         outlineView.target = self
-        outlineView.doubleAction = #selector(openClickedProject)
+        outlineView.doubleAction = #selector(doubleClicked)
         outlineView.registerForDraggedTypes([.sidebarNode])
         outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
         outlineView.draggingDestinationFeedbackStyle = .sourceList
@@ -280,9 +280,20 @@ final class SidebarController: NSObject {
         Task { await model.create(c.value.kind, at: c.value.place) }
     }
 
-    @objc private func openClickedProject(_ sender: Any?) {
-        if let item = outlineView.item(atRow: outlineView.clickedRow) as? SidebarItem, item.node.kind == .project {
+    /// Opens a project, and expands or collapses any other row with
+    /// something in it. With Option, everything inside goes the same way, as
+    /// with the disclosure triangle.
+    @objc private func doubleClicked(_ sender: Any?) {
+        guard let item = outlineView.item(atRow: outlineView.clickedRow) as? SidebarItem else { return }
+        if item.node.kind == .project {
             model.openProject(item.id)
+        } else if outlineView.isExpandable(item) {
+            let all = NSEvent.modifierFlags.contains(.option)
+            if outlineView.isItemExpanded(item) {
+                outlineView.animator().collapseItem(item, collapseChildren: all)
+            } else {
+                outlineView.animator().expandItem(item, expandChildren: all)
+            }
         }
     }
 
