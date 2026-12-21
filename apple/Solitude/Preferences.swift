@@ -10,6 +10,8 @@ enum PreferenceKey {
     static let columnWidth = "columnWidth"
     static let typewriter = "typewriterScrolling"
     static let focusParagraph = "focusParagraph"
+    static let highlightDialogue = "highlightDialogue"
+    static let dialogueColor = "dialogueColor"
     static let sessionGoal = "sessionGoal"
     static let exportTitles = "exportTitles"
 }
@@ -43,17 +45,22 @@ struct EditorPreferences: DynamicProperty {
     @AppStorage(PreferenceKey.columnWidth) var columnWidth = Double(defaults.columnWidth)
     @AppStorage(PreferenceKey.typewriter) var typewriter = defaults.typewriter
     @AppStorage(PreferenceKey.focusParagraph) var focusParagraph = defaults.focusParagraph
+    // Kept apart so turning dialogue off and on again keeps its colour.
+    @AppStorage(PreferenceKey.highlightDialogue) var highlightDialogue = defaults.dialogue != nil
+    @AppStorage(PreferenceKey.dialogueColor) var dialogueColor = defaults.dialogue ?? .blue
 
     var settings: EditorSettings {
         EditorSettings(textSize: textSize, lineHeight: lineHeight,
                        columnWidth: columnWidth, typewriter: typewriter,
-                       focusParagraph: focusParagraph)
+                       focusParagraph: focusParagraph,
+                       dialogue: highlightDialogue ? dialogueColor : nil)
     }
 
     var isDefaultTypography: Bool {
         var settings = settings
         settings.typewriter = Self.defaults.typewriter
         settings.focusParagraph = Self.defaults.focusParagraph
+        settings.dialogue = Self.defaults.dialogue
         return settings == Self.defaults
     }
 

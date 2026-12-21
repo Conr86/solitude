@@ -16,7 +16,22 @@ public enum EditorColors {
     public static let focused = dynamic(light: 0x030712, dark: 0xD1D5DB)
     public static let heading = dynamic(light: 0x111827, dark: 0xF3F4F6)
     /// Text inside quotation marks.
-    public static let dialogue = dynamic(light: 0x0369A1, dark: 0x38BDF8)
+    public static func dialogue(_ color: DialogueColor) -> NSColor {
+        switch color {
+        case .blue: dialogueBlue
+        case .teal: dialogueTeal
+        case .green: dialogueGreen
+        case .amber: dialogueAmber
+        case .rose: dialogueRose
+        case .violet: dialogueViolet
+        }
+    }
+    private static let dialogueBlue = dynamic(light: 0x0369A1, dark: 0x38BDF8)
+    private static let dialogueTeal = dynamic(light: 0x0F766E, dark: 0x2DD4BF)
+    private static let dialogueGreen = dynamic(light: 0x15803D, dark: 0x4ADE80)
+    private static let dialogueAmber = dynamic(light: 0xB45309, dark: 0xFBBF24)
+    private static let dialogueRose = dynamic(light: 0xBE123C, dark: 0xFB7185)
+    private static let dialogueViolet = dynamic(light: 0x6D28D9, dark: 0xA78BFA)
     /// The rule in the margin beside the paragraph holding the cursor.
     public static let focusRule = dynamic(light: 0xE5E7EB, dark: 0x374151)
     /// "Write something…" in an empty document.
@@ -44,6 +59,8 @@ public final class MarkdownStyler {
     public var lineHeight: CGFloat = 1.75
     /// Whether body text is muted away from the cursor. If not, it's all in full strength.
     public var focusParagraph = true
+    /// The colour of quoted speech, or nil to leave it untinted.
+    public var dialogue: DialogueColor? = .blue
 
     public init() {
         Self.registerFonts()
@@ -170,19 +187,19 @@ public final class MarkdownStyler {
                 }
             }
         }
-        if !isHeading { tintDialogue(ts, paragraph: pr) }
+        if !isHeading, let dialogue { tintDialogue(ts, paragraph: pr, color: EditorColors.dialogue(dialogue)) }
     }
 
     /// Dialogue keeps its tint even in the focused paragraph. Markers inside it
     /// keep their own colour, and no kerning, so revealing them can't rewrap.
-    private func tintDialogue(_ ts: NSTextStorage, paragraph pr: NSRange) {
+    private func tintDialogue(_ ts: NSTextStorage, paragraph pr: NSRange, color: NSColor) {
         let text = ts.string as NSString
         var content = pr
         if NSMaxRange(content) > 0, text.character(at: NSMaxRange(content) - 1) == 0x0A { content.length -= 1 }
         for match in Self.dialogue.matches(in: ts.string, range: content) {
             ts.enumerateAttribute(.solitudeMarker, in: match.range) { marker, sub, _ in
                 guard marker == nil else { return }
-                ts.addAttribute(.foregroundColor, value: EditorColors.dialogue, range: sub)
+                ts.addAttribute(.foregroundColor, value: color, range: sub)
                 ts.addAttribute(.kern, value: -0.025 * bodySize, range: sub)
             }
         }

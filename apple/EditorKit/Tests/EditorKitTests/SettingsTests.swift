@@ -171,6 +171,22 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(color(at: 12), EditorColors.body)
     }
 
+    func testTurningDialogueOffAndChangingItsColour() {
+        open("He said “hello” to her.")
+        let kern = { self.tv.textStorage?.attribute(.kern, at: 10, effectiveRange: nil) as? CGFloat }
+        XCTAssertEqual(color(at: 10), EditorColors.dialogue(.blue))
+        XCTAssertNotNil(kern())
+        editor.settings.dialogue = nil
+        XCTAssertEqual(color(at: 10), color(at: 0))
+        XCTAssertNil(kern())
+        editor.settings.dialogue = .rose
+        XCTAssertEqual(color(at: 10), EditorColors.dialogue(.rose))
+        XCTAssertNotNil(kern())
+        let fresh = EditorController(text: tv.string, settings: editor.settings)
+        fresh.textView.setSelectedRange(tv.selectedRange())
+        XCTAssertEqual(tv.textStorage, fresh.textView.textStorage)
+    }
+
     func testChangingTypographyRestylesLikeAFreshEditor() {
         open("# One\nSome *emphasis* and “speech”.\n> A quote\n***\nThe end.")
         tv.setSelectedRange(NSRange(location: 10, length: 0))

@@ -1,3 +1,4 @@
+import EditorKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -36,7 +37,44 @@ private struct WritingSettings: View {
                 Text("Highlight the current paragraph")
                 Text("Marks the paragraph you're writing in the margin, and mutes the others.")
             }
+            Toggle(isOn: editor.$highlightDialogue) {
+                Text("Highlight dialogue")
+                Text("Colours text inside quotation marks.")
+            }
+            LabeledContent("Dialogue colour") {
+                DialogueSwatches(selection: editor.$dialogueColor)
+            }
+            .disabled(!editor.highlightDialogue)
         }
+    }
+}
+
+/// A row of coloured circles, one per dialogue colour, in the current theme.
+private struct DialogueSwatches: View {
+    @Binding var selection: DialogueColor
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(DialogueColor.allCases, id: \.self) { color in
+                Button { selection = color } label: {
+                    Circle()
+                        .fill(Color(nsColor: EditorColors.dialogue(color)))
+                        .frame(width: 16, height: 16)
+                        .padding(3)
+                        .overlay {
+                            if color == selection {
+                                Circle().strokeBorder(.secondary, lineWidth: 1.5)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .help(color.name)
+                .accessibilityLabel(color.name)
+                .accessibilityAddTraits(color == selection ? .isSelected : [])
+            }
+        }
+        .opacity(isEnabled ? 1 : 0.4)
     }
 }
 

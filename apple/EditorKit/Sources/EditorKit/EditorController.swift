@@ -62,6 +62,7 @@ public final class EditorController: NSObject {
         styler.bodySize = settings.textSize
         styler.lineHeight = settings.lineHeight
         styler.focusParagraph = settings.focusParagraph
+        styler.dialogue = settings.dialogue
         textView.showsFocusRule = settings.focusParagraph
         textView.measure = settings.columnWidth
         textView.typewriter = settings.typewriter
@@ -126,10 +127,11 @@ public final class EditorController: NSObject {
     private func settingsChanged(from old: EditorSettings) {
         textView.showsFocusRule = settings.focusParagraph
         if settings.textSize != old.textSize || settings.lineHeight != old.lineHeight
-            || settings.focusParagraph != old.focusParagraph {
+            || settings.focusParagraph != old.focusParagraph || settings.dialogue != old.dialogue {
             styler.bodySize = settings.textSize
             styler.lineHeight = settings.lineHeight
             styler.focusParagraph = settings.focusParagraph
+            styler.dialogue = settings.dialogue
             textView.typingAttributes = styler.baseAttributes
             textView.placeholderAttributes = styler.placeholderAttributes
             pending = [NSRange(location: 0, length: textStorage.length)]
