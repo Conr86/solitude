@@ -139,6 +139,7 @@ private struct AppearanceSettings: View {
 
 private struct BackupSettings: View {
     let backups: Backups
+    @State private var restoring = false
 
     var body: some View {
         Section {
@@ -163,9 +164,17 @@ private struct BackupSettings: View {
                     Text("Never")
                 }
             }
+            HStack {
+                Spacer()
+                Button("Restore a Backup…") { restoring = true }
+                    .disabled(backups.restoring)
+            }
         } footer: {
             Text("Solitude saves a copy of all your writing when it opens, every hour, and when it quits. It keeps the 10 newest copies and one a day for 30 days. Each copy is a single file, so the folder can be in iCloud Drive, Dropbox or on another drive.")
                 .foregroundStyle(.secondary)
+        }
+        .sheet(isPresented: $restoring, onDismiss: backups.finishRestore) {
+            RestoreBackupView(backups: backups) { restoring = false }
         }
     }
 }

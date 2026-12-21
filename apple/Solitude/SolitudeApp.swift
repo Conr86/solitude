@@ -37,6 +37,8 @@ struct SolitudeApp: App {
             CommandGroup(after: .saveItem) {
                 Button("Back Up Now") { Task { await appDelegate.model.backups.backUp() } }
                     .disabled(appDelegate.model.store == nil || appDelegate.model.backups.running)
+                Button("Restore Backup…") { appDelegate.model.choosingBackup = true }
+                    .disabled(appDelegate.model.store == nil || appDelegate.model.backups.restoring)
             }
         }
         Settings {
@@ -150,6 +152,16 @@ struct ContentView: View {
             Button("OK") {}
         } message: {
             Text(model.importMessage ?? "")
+        }
+        .alert("Backup restored",
+               isPresented: Binding(get: { model.restoreMessage != nil },
+                                    set: { if !$0 { model.restoreMessage = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(model.restoreMessage ?? "")
+        }
+        .sheet(isPresented: $model.choosingBackup, onDismiss: model.backups.finishRestore) {
+            RestoreBackupView(backups: model.backups) { model.choosingBackup = false }
         }
         .sheet(isPresented: Binding(get: { model.vaultImport != nil },
                                     set: { if !$0 { model.vaultImport = nil } })) {

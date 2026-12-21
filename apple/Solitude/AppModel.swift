@@ -39,9 +39,13 @@ final class AppModel {
     var exporting = false
     /// What the last import made, for an alert.
     var importMessage: String?
+    /// Set while the user is choosing a backup to restore.
+    var choosingBackup = false
+    /// What the restore done at launch put back, for an alert.
+    var restoreMessage: String?
 
     /// Backs up the store, once it's open.
-    let backups = Backups(storeDirectory: AppModel.storeDirectory)
+    let backups = Backups(storePath: AppModel.storePath)
 
     private static let selectionKey = "selectedNode"
     private static let projectKey = "openProject"
@@ -52,6 +56,7 @@ final class AppModel {
         guard case .loading = state else { return }
         do {
             try FileManager.default.createDirectory(at: Self.storeDirectory, withIntermediateDirectories: true)
+            restoreRequested()
             let store = try await Store.open(path: Self.storePath)
             self.store = store
             backups.start(store)
@@ -320,6 +325,22 @@ final class AppModel {
 
     // MARK: Private
 
+    /// Puts a backup in place of the store, if the user chose one before the
+    /// app last quit.
+    private func restoreRequested() {
+        do {
+            guard let done = try PendingRestore.apply(store: URL(fileURLWithPath: Self.storePath)) else { return }
+            let when = { (path: String) in
+                Backups.date(of: URL(fileURLWithPath: path))
+                    .map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "?"
+            }
+            restoreMessage = "Your writing is as it was on \(when(done.backup))."
+                + (done.before.map { " To undo this, restore the backup from \(when($0)), marked “before restore”." } ?? "")
+        } catch {
+            errorMessage = "Couldn't restore the backup, so your writing is as it was: \(error.localizedDescription)"
+        }
+    }
+
     private func perform(_ change: (WorkspaceTree) throws -> Void) {
         guard let tree else { return }
         do {
@@ -363,7 +384,7 @@ final class AppModel {
     /// (handy for trying things out without touching your writing). Debug
     /// builds use `Solitude Debug` instead, so working on the app never
     /// touches the writing in the installed one.
-    private static var storePath: String {
+    static var storePath: String {
         if let path = ProcessInfo.processInfo.environment["SOLITUDE_STORE"] { return path }
         return storeDirectory.appendingPathComponent("solitude.db").path
     }

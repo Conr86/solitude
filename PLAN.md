@@ -240,12 +240,15 @@ The Milestone 0 spike proved this approach; it is now `apple/EditorKit`, whose R
 - Changing which world a project links to, and dragging in or out of the project, is done in the whole tree.
 - Later, if only some of a world's material matters to a project: let the project pin entries (a list of `doc_id`s) instead of showing everything.
 
+### Restore a backup ✅
+- **Built:** File → Restore Backup… and Settings → Backups → Restore a Backup… list the backups, newest first. Restoring saves and backs up the writing as it is (`Solitude <date> before restore.db`, kept 30 days whatever else is pruned), writes a request next to the store (`solitude.db.restore`), and quits once the sheet has closed (macOS won't quit with a sheet open). A small shell waits for the app to exit and opens it again.
+  - At launch, before the store opens, `PendingRestore` copies the backup next to the store, removes the old `-wal`/`-shm` (SQLite would replay them onto the backup), and renames the copy over the store. A request is tried once: if it fails, the store is left as it was and the error is shown.
+
 ---
 
 ## Later
 
 - **History UI:** browse and restore revisions via Loro history.
-- **Restore Backup… menu item:** pick one of the automatic backups (Settings → Backups), see when it was made, and restore it. The app should back up the current store first, then swap the files while the store is closed, so a restore can itself be undone. Until then, restoring is by hand (see README).
 - **Scheduled backup export** to a folder or git repo.
 - **Server:**
   - Rust (axum).

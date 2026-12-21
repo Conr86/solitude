@@ -75,6 +75,7 @@ targets:
       - Solitude/DocumentBinding.swift
       - Solitude/Outline.swift
       - Solitude/WordCounts.swift
+      - Solitude/PendingRestore.swift
     dependencies:
       - target: SolitudeCore
       - package: EditorKit

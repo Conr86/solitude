@@ -47,4 +47,6 @@ The installed app keeps everything in `~/Library/Application Support/Solitude/so
 
 The app copies the whole store into a backup folder when it opens, every hour, and when it quits (`Store.back_up`, SQLite's `VACUUM INTO`). It keeps the 10 newest copies and one a day for 30 days. The folder defaults to `Backups` next to the store; choose another in Settings (⌘,). Each copy is one complete file, so the backup folder can be in iCloud Drive or Dropbox. The live store can't: sync services copy its `-wal` and `-shm` files separately and can corrupt it.
 
-To restore: quit Solitude, delete `solitude.db`, `solitude.db-wal` and `solitude.db-shm` from the store folder, and copy a backup there as `solitude.db`.
+To restore one, choose File → Restore Backup… (or Settings → Backups). Solitude saves and backs up your writing as it is first, marked "before restore" and kept for 30 days, so a restore can be undone the same way. It then quits, puts the backup in place of the store at the next launch (before opening it), and reopens itself.
+
+To restore by hand instead, or a backup from somewhere else: quit Solitude, delete `solitude.db`, `solitude.db-wal` and `solitude.db-shm` from the store folder, and copy the backup there as `solitude.db`.
