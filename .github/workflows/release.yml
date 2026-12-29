@@ -1,0 +1,70 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds that version and drafts a GitHub release.
+# Nobody is offered the update until you publish the draft. See docs/RELEASING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches the version
+        run: |
+          grep -qxF "        MARKETING_VERSION: \"${GITHUB_REF_NAME#v}\"" apple/project.yml ||
+            { echo "error: $GITHUB_REF_NAME isn't MARKETING_VERSION in apple/project.yml" >&2; exit 1; }
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Check
+        run: scripts/check.sh
+
+      # Skipped, leaving the app signed ad hoc, until the secrets are added.
+      - name: Set up Developer ID signing
+        env:
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          [[ -n $CERTIFICATE ]] || { echo "No certificate: signing ad hoc."; exit 0; }
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security default-keychain -d user -s "$keychain"
+          base64 --decode <<<"$CERTIFICATE" >"$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          printf '%s' "$NOTARY_KEY" >"$RUNNER_TEMP/notary.p8"
+          xcrun notarytool store-credentials solitude --key "$RUNNER_TEMP/notary.p8" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
+          rm "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          [[ -n $identity ]] || { echo "error: no Developer ID Application certificate" >&2; exit 1; }
+          echo "CODESIGN_IDENTITY=$identity" >>"$GITHUB_ENV"
+          echo "NOTARY_PROFILE=solitude" >>"$GITHUB_ENV"
+
+      - name: Build
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          [[ -n $SPARKLE_PRIVATE_KEY ]] || { echo "error: add the SPARKLE_PRIVATE_KEY secret" >&2; exit 1; }
+          scripts/release.sh
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            --title "Solitude ${GITHUB_REF_NAME#v}" target/release-artifacts/*

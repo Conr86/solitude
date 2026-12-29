@@ -60,7 +60,7 @@ final class SidebarSection: NSObject {
 }
 
 extension NSPasteboard.PasteboardType {
-    static let sidebarNode = NSPasteboard.PasteboardType("app.solitude.node")
+    static let sidebarNode = NSPasteboard.PasteboardType("au.conr.solitude.node")
 }
 
 @MainActor

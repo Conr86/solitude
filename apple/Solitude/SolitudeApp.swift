@@ -1,5 +1,6 @@
 import AppKit
 import SolitudeCore
+import Sparkle
 import SwiftUI
 
 @main
@@ -15,6 +16,11 @@ struct SolitudeApp: App {
         .commands {
             TextEditingCommands()
             SidebarCommands()
+            CommandGroup(after: .appInfo) {
+                #if !DEBUG
+                Button("Check for Updates…") { appDelegate.updater.checkForUpdates(nil) }
+                #endif
+            }
             CommandGroup(replacing: .newItem) {
                 NewNodeButtons(model: appDelegate.model)
             }
@@ -201,6 +207,11 @@ struct ContentView: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
+    #if !DEBUG
+    /// Looks for new releases, once the user has agreed to it. The feed and
+    /// the key updates are signed with are in Info.plist.
+    let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    #endif
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 

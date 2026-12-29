@@ -2,7 +2,7 @@
 # then open Solitude.xcodeproj. Don't edit the .xcodeproj by hand.
 name: Solitude
 options:
-  bundleIdPrefix: app.solitude
+  bundleIdPrefix: au.conr.solitude
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -17,6 +17,9 @@ settings:
 packages:
   EditorKit:
     path: EditorKit
+  Sparkle: # updates; scripts/release.sh also uses its tools
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.1
 targets:
   # The Rust core and its generated Swift bindings, as one framework. Its
   # first build phase builds the core, so the bindings are always fresh before
@@ -39,9 +42,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
-        # Static, so it's linked into the app rather than loaded at launch. A
-        # separate dylib fails the hardened runtime's library validation when
-        # the app is signed ad hoc (no team ID), and the app won't open.
+        # Static, so it's linked into the app and there's nothing to embed or sign.
         MACH_O_TYPE: staticlib
 
   Solitude:
@@ -52,17 +53,26 @@ targets:
       - target: SolitudeCore
         embed: false # linked statically
       - package: EditorKit
+      - package: Sparkle
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: au.conr.solitude # never change: preferences and updates depend on it
+        # Xcode adds the usual keys to this file, which only holds Sparkle's.
+        INFOPLIST_FILE: Solitude/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Solitude
         # SolitudeCore is static, so whatever links it links the Rust core too.
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/../target/swift-out/lib
         OTHER_LDFLAGS: -lsolitude_core
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
-        MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
-        ENABLE_HARDENED_RUNTIME: YES
+        # The one place the version is set. Sparkle compares the build number,
+        # so it's the same.
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: $(MARKETING_VERSION)
+        # Off for ad-hoc builds: without a team ID, its library validation
+        # won't load Sparkle.framework. scripts/release.sh turns it on when it
+        # signs with a Developer ID.
+        ENABLE_HARDENED_RUNTIME: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   # Not hosted in the app: it compiles the binding itself, so running the tests
