@@ -1,6 +1,8 @@
 # Solitude
 
-A focused writing app for long-form work. Swift UI over a Rust core, with content stored as Markdown in Loro CRDTs. See [PLAN.md](PLAN.md).
+A focused macOS app for writing novels and other long-form work. Your writing stays on your Mac, stored as Markdown, and exports to plain Markdown files at any time.
+
+It needs macOS 14 or later. There's no release yet; to try it, [build it](#building).
 
 ## Layout
 
@@ -9,7 +11,9 @@ A focused writing app for long-form work. Swift UI over a Rust core, with conten
 - `apple/SolitudeCore/`: Swift package that wraps the core (xcframework + generated bindings), for `swift test` of the bridge.
 - `apple/EditorKit/`: the editor (hidden-Markdown `NSTextView`). Doesn't know about the core.
 - `apple/Solitude/`: the macOS app. `apple/project.yml` generates its Xcode project.
+- `docs/ARCHITECTURE.md`: how it fits together, and the rules the core keeps.
 - `docs/MARKDOWN.md`: the Markdown dialect Solitude stores, displays, imports and exports.
+- `docs/RELEASING.md`: how to make a release.
 
 ## Building
 
@@ -33,7 +37,7 @@ Needs XcodeGen (`brew install xcodegen`). The `.xcodeproj` is generated, not che
 cd apple && xcodegen && open Solitude.xcodeproj   # then ⌘R
 ```
 
-Run `xcodegen` again after adding or removing files. You don't need to run `build-core.sh` first: the project's `SolitudeCore` framework target runs it as its first build phase, so the Rust core and bindings are always rebuilt before anything compiles against them. (A SwiftPM dependency can't do this, because Xcode builds packages before any script phase. So the app compiles the generated bindings itself and doesn't use the `SolitudeCore` package.)
+Run `xcodegen` again after adding or removing files. You don't need to run `build-core.sh` first: the project's `SolitudeCore` framework target runs it as its first build phase, so the Rust core and bindings are always rebuilt before anything compiles against them.
 
 ### Installing
 
@@ -50,3 +54,7 @@ The app copies the whole store into a backup folder when it opens, every hour, a
 To restore one, choose File → Restore Backup… (or Settings → Backups). Solitude saves and backs up your writing as it is first, marked "before restore" and kept for 30 days, so a restore can be undone the same way. It then quits, puts the backup in place of the store at the next launch (before opening it), and reopens itself.
 
 To restore by hand instead, or a backup from somewhere else: quit Solitude, delete `solitude.db`, `solitude.db-wal` and `solitude.db-shm` from the store folder, and copy the backup there as `solitude.db`.
+
+## Licence
+
+[MIT](LICENSE). The app also contains [third-party software](apple/Solitude/THIRD-PARTY-NOTICES.txt) under its own licences.

@@ -22,7 +22,7 @@ const IN_MANUSCRIPT: &str = "in_manuscript";
 const WORLD: &str = "world";
 const CREATED_AT: &str = "created_at";
 
-/// What a node is. See the domain model in PLAN.md.
+/// What a node is. See the domain model in docs/ARCHITECTURE.md.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum NodeKind {
     /// Plain grouping. Inside a project it can be left out of the manuscript.

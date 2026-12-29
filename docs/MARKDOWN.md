@@ -25,7 +25,7 @@ A line is one of these, checked in order:
 | Block quote | `>` followed by an optional space | One level only. `>>` is a quote whose text starts with `>`. |
 | Paragraph | Anything else | |
 
-Not supported, and stored and shown as plain paragraph text: setext headings (`===` / `---` underlines), indented code, fenced code, lists, tables, HTML, link reference definitions. Lists and links are planned (see PLAN.md); when they arrive, they are added here first.
+Not supported, and stored and shown as plain paragraph text: setext headings (`===` / `---` underlines), indented code, fenced code, lists, tables, HTML, link reference definitions. If one is ever supported, it is added here first.
 
 ## Inline
 

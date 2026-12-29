@@ -1,5 +1,4 @@
-//! Export to standard Markdown files, as described in PLAN.md (Milestone 5)
-//! and docs/MARKDOWN.md.
+//! Export to standard Markdown files, as described in docs/MARKDOWN.md.
 //!
 //! The tree and the texts are read first, on the store's thread. Everything
 //! is then arranged in memory and written on a thread of its own, so a slow

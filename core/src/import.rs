@@ -1,5 +1,5 @@
 //! Import from an Obsidian vault whose stories are Longform projects, as
-//! described in PLAN.md (Milestone 6) and docs/MARKDOWN.md.
+//! described in docs/ARCHITECTURE.md and docs/MARKDOWN.md.
 //!
 //! Import happens in three steps. The vault is read into memory, then
 //! arranged into the nodes it will become (both pure, and tested without a
