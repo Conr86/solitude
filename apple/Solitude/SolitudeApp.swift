@@ -20,6 +20,11 @@ struct SolitudeApp: App {
                 #if !DEBUG
                 Button("Check for Updates…") { appDelegate.updater.checkForUpdates(nil) }
                 #endif
+                Button("Acknowledgements") {
+                    if let notices = Bundle.main.url(forResource: "THIRD-PARTY-NOTICES", withExtension: "txt") {
+                        NSWorkspace.shared.open(notices)
+                    }
+                }
             }
             CommandGroup(replacing: .newItem) {
                 NewNodeButtons(model: appDelegate.model)

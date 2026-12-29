@@ -19,6 +19,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 step "cargo test"
 cargo test --workspace
 
+step "third-party notices"
+missing="$(cargo tree --locked -p solitude-core -e normal --prefix none --target aarch64-apple-darwin --target x86_64-apple-darwin |
+  sed -nE 's/^([^ ]+) v([^ ]+).*/  \1 \2/p' | grep -v '^  solitude-core ' | sort -u |
+  grep -vxFf apple/Solitude/THIRD-PARTY-NOTICES.txt || true)"
+[[ -z $missing ]] || { printf 'error: run scripts/notices.sh; missing:\n%s\n' "$missing" >&2; exit 1; }
+
 step "build core for Swift"
 scripts/build-core.sh
 

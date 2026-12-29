@@ -4,6 +4,7 @@ members = ["core", "uniffi-bindgen"]
 
 [workspace.package]
 edition = "2024"
+license = "MIT"
 
 [workspace.dependencies]
 uniffi = "0.33"
