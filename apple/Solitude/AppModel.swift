@@ -79,6 +79,8 @@ final class AppModel {
             select(initial?.id)
             state = .ready
             await countNewDocuments()
+        } catch CoreError.NewerStore {
+            state = .failed("It was last opened by a newer version of Solitude. Nothing has been changed. Update Solitude to open it.")
         } catch {
             state = .failed("\(error)")
         }

@@ -7,6 +7,13 @@ pub enum CoreError {
     #[error("storage error: {message}")]
     Storage { message: String },
 
+    /// The store was last opened by a newer version of the app, which changed
+    /// its format.
+    #[error(
+        "the store was made by a newer version of Solitude (format {found}, this version reads up to {supported})"
+    )]
+    NewerStore { found: i64, supported: i64 },
+
     /// Stored Loro data couldn't be read back.
     #[error("document {id} is damaged: {message}")]
     Corrupt { id: String, message: String },

@@ -68,17 +68,46 @@ pub fn now_ms() -> i64 {
 
 pub fn open(path: &Path) -> Result<Connection> {
     let mut conn = Connection::open(path)?;
+    // First, so a store this version can't read is left exactly as it was.
+    check_version(&conn, MIGRATIONS)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // In WAL mode NORMAL can lose the last commits on power loss, never corrupt the file.
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", true)?;
-    migrate(&mut conn)?;
+    migrate(&mut conn, path, MIGRATIONS)?;
     Ok(conn)
 }
 
-fn migrate(conn: &mut Connection) -> Result<()> {
-    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version.max(0) as usize) {
+/// The store's schema version: how many migrations it has had. Fails if it has
+/// had more than this version of the app knows about.
+fn check_version(conn: &Connection, migrations: &[&str]) -> Result<i64> {
+    let found: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let supported = migrations.len() as i64;
+    if found > supported {
+        return Err(CoreError::NewerStore { found, supported });
+    }
+    Ok(found)
+}
+
+/// Brings the store up to date. One that already has writing in it is copied
+/// first, to `<store>.v<version>.bak` beside it.
+fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<()> {
+    let version = check_version(conn, migrations)?;
+    if version > 0 && version < migrations.len() as i64 {
+        let mut copy = path.as_os_str().to_owned();
+        copy.push(format!(".v{version}.bak"));
+        let copy = Path::new(&copy);
+        // One is only there if an earlier upgrade from this version failed or
+        // was undone. The store may have changed since, so copy it again.
+        if copy.exists() {
+            std::fs::remove_file(copy).map_err(|e| CoreError::Io {
+                path: copy.display().to_string(),
+                message: e.to_string(),
+            })?;
+        }
+        back_up(conn, copy)?;
+    }
+    for (i, sql) in migrations.iter().enumerate().skip(version.max(0) as usize) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", i as i64 + 1)?;
@@ -263,4 +292,84 @@ pub fn back_up(conn: &Connection, path: &Path) -> Result<()> {
         .ok_or_else(|| io("the path isn't valid UTF-8".into()))?;
     conn.execute("VACUUM INTO ?1", [partial_str])?;
     std::fs::rename(&partial, path).map_err(|e| io(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UPGRADE: &str = "ALTER TABLE workspaces ADD COLUMN colour TEXT;";
+
+    fn version(conn: &Connection) -> i64 {
+        conn.pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap()
+    }
+
+    /// A current store with one workspace, and the folder it's in.
+    fn store() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("solitude.db");
+        let ws = WorkspaceRow {
+            id: "w".into(),
+            name: "Novel".into(),
+            created_at: 0,
+        };
+        insert_workspace(&mut open(&path).unwrap(), &ws, "d").unwrap();
+        (dir, path)
+    }
+
+    fn files(dir: &tempfile::TempDir) -> usize {
+        std::fs::read_dir(dir.path()).unwrap().count()
+    }
+
+    #[test]
+    fn a_newer_store_is_refused_and_left_alone() {
+        let (dir, path) = store();
+        let newer = MIGRATIONS.len() as i64 + 1;
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", newer)
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let error = open(&path).err().unwrap();
+        assert!(matches!(error, CoreError::NewerStore { found, .. } if found == newer));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(files(&dir), 1);
+    }
+
+    #[test]
+    fn a_store_is_copied_before_it_is_upgraded() {
+        let (dir, path) = store();
+        let from = MIGRATIONS.len() as i64;
+        let copy = dir.path().join(format!("solitude.db.v{from}.bak"));
+        std::fs::write(&copy, "left by a failed upgrade").unwrap();
+
+        let migrations = [MIGRATIONS, &[UPGRADE]].concat();
+        let mut conn = open(&path).unwrap();
+        migrate(&mut conn, &path, &migrations).unwrap();
+        assert_eq!(version(&conn), from + 1);
+
+        let copy = Connection::open(&copy).unwrap();
+        assert_eq!(version(&copy), from);
+        assert_eq!(workspaces(&copy).unwrap()[0].name, "Novel");
+    }
+
+    #[test]
+    fn a_failed_upgrade_keeps_the_writing() {
+        let (_dir, path) = store();
+        let migrations = [MIGRATIONS, &[UPGRADE, "not sql"]].concat();
+        let mut conn = open(&path).unwrap();
+        assert!(migrate(&mut conn, &path, &migrations[..]).is_err());
+        // The step that worked stays; the one that failed is rolled back.
+        assert_eq!(version(&conn), MIGRATIONS.len() as i64 + 1);
+        assert_eq!(workspaces(&conn).unwrap()[0].name, "Novel");
+    }
+
+    #[test]
+    fn a_new_or_current_store_is_not_copied() {
+        let (dir, path) = store();
+        drop(open(&path).unwrap());
+        assert_eq!(files(&dir), 1);
+    }
 }
