@@ -4,6 +4,8 @@ A quiet Mac app for writing long-form fiction.
 
 It's markdown behind the scenes. Asterisks, hashes and other markers stay hidden until the cursor enters their paragraph. Everything lives on your Mac, saves as you type, and exports to plain Markdown whenever you want to share it, or if ever you want to move to something else.
 
+![Solitude, with a project's manuscript open](.github/images/screenshot.png)
+
 ## What it does
 
 - **An editor that stays out of the way.** Libre Baskerville on a calm page. The paragraph you're writing is at full strength, and the rest is softened. Dialogue highlighting, typewriter scrolling and full screen are all optional.
@@ -25,7 +27,7 @@ A SwiftUI app with an AppKit editor (`NSTextView`, TextKit 1), over a Rust core 
 - `apple/SolitudeCore/`: Swift package that wraps the core (xcframework + generated bindings), for `swift test` of the bridge.
 - `apple/EditorKit/`: the editor. It doesn't know about the core.
 - `apple/Solitude/`: the macOS app. `apple/project.yml` generates its Xcode project.
-- `scripts/`: building the core, running every check, and installing the app.
+- `scripts/`: building the core, running every check, installing the app, and taking the README screenshot.
 
 ## Building
 
@@ -52,6 +54,18 @@ To build the core alone:
 scripts/build-core.sh                       # debug, this Mac's architecture
 scripts/build-core.sh --release --universal # optimised, arm64 + x86_64
 ```
+
+### Sample data
+
+`core/examples/sample_store.rs` writes a store of sample writing: *The Drowned Bell*, a short novel in progress with an outline, notes and a linked world.
+
+```sh
+scripts/screenshot.sh            # retakes .github/images/screenshot.png (--dark for the dark theme)
+scripts/screenshot.sh --open     # leaves the sample app running, to try things on
+cargo run -p solitude-core --example sample_store -- /tmp/sample.db   # just the store
+```
+
+The script builds a separate copy of the app with its own bundle ID and its own store in `target/sample/`, so it never touches your writing or your preferences. The first run asks for Accessibility and Screen Recording permission for your terminal.
 
 ### Installing
 
